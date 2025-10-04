@@ -1,0 +1,264 @@
+import OpenAI from 'openai';
+import fs from 'node:fs/promises';
+import 'dotenv/config';
+
+const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+// Toggle verbose logs
+const DEBUG = String(process.env.DEBUG_OPENAI || '1') === '1';
+const log = (...a) => { if (DEBUG) console.log('[OPENAI]', ...a); };
+
+function trim(s, n = 1200) {
+  if (s == null) return '';
+  const t = String(s);
+  return t.length > n ? t.slice(0, n) + '…[truncated]' : t;
+}
+
+function safeJSON(o) {
+  try { return JSON.stringify(o, null, 2); } catch { return '[Unserializable]'; }
+}
+
+/** Remove ```...``` fences and extract the first {...} block for JSON.parse */
+function extractJSONBlock(text) {
+  if (!text) return null;
+  let s = String(text).trim();
+
+  // strip code fences like ```json ... ```
+  if (s.startsWith('```')) {
+    // remove opening fence with optional language
+    s = s.replace(/^```[a-zA-Z0-9_-]*\s*/,'');
+    // remove trailing fence
+    s = s.replace(/```$/, '').trim();
+  }
+
+  // If it still has extra prose, find the first {...} block
+  const start = s.indexOf('{');
+  const end = s.lastIndexOf('}');
+  if (start !== -1 && end !== -1 && end > start) {
+    s = s.slice(start, end + 1);
+  }
+  return s;
+}
+
+/** Normalize LLM price payload into the shape we expect */
+function normalizePriceJSON(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+
+  // factors: ensure array of strings
+  if (obj.factors && !Array.isArray(obj.factors)) {
+    if (typeof obj.factors === 'object') {
+      obj.factors = Object.entries(obj.factors).map(([k, v]) => `${k}: ${v}`);
+    } else if (typeof obj.factors === 'string') {
+      obj.factors = [obj.factors];
+    } else {
+      obj.factors = [];
+    }
+  }
+  if (!obj.factors) obj.factors = [];
+
+  // confidence: map strings to numbers
+  if (typeof obj.confidence === 'string') {
+    const m = { low: 0.4, medium: 0.6, high: 0.8 };
+    const key = obj.confidence.toLowerCase();
+    obj.confidence = m[key] ?? 0.6;
+  }
+  // coerce numeric fields
+  ['suggested','low','mid','high','confidence'].forEach(k => {
+    if (obj[k] != null) obj[k] = Number(obj[k]);
+  });
+
+  // sanity defaults
+  if (!isFinite(obj.suggested)) obj.suggested = 12;
+  if (!isFinite(obj.low)) obj.low = Math.round(obj.suggested * 0.8);
+  if (!isFinite(obj.high)) obj.high = Math.round(obj.suggested * 1.25);
+  if (!isFinite(obj.mid)) obj.mid = Math.round((obj.low + obj.high) / 2);
+  if (!isFinite(obj.confidence)) obj.confidence = 0.6;
+
+  return obj;
+}
+
+export function getModels(){
+  const m = {
+    vision: process.env.OPENAI_MODEL_VISION || 'gpt-4o',
+    text: process.env.OPENAI_MODEL_TEXT || 'gpt-4o-mini'
+  };
+  log('Models:', m);
+  return m;
+}
+
+export async function visionEnrich({ displayPath, ocrText, userHint }){
+  const t0 = Date.now();
+  const { vision } = getModels();
+  const imgBuf = await fs.readFile(displayPath);
+  const b64 = imgBuf.toString('base64');
+
+  const system =
+    'You are a comic-book metadata expert. Given a cover image (and optional OCR text), ' +
+    'extract: title, series, issueNumber, publisher, coverDate (YYYY-MM-DD or YYYY-MM), ' +
+    'primaryCharacters (top 1–5), variant (bool + label), barcode (if visible), summary (max 60 words), ' +
+    'keywords (<=10), confidence 0–1. If unknown, return null. Be conservative. ' +
+    'Return strictly JSON with keys: title, series, issueNumber, publisher, coverDate, ' +
+    'primaryCharacters, variant:{isVariant,label}, barcode, summary, keywords, confidence.';
+
+  const userContent = [
+    { type: 'input_text', text: 'Hints: ' + (userHint || '') + '\nOCR: ' + (ocrText || '') },
+    { type: 'input_image', image_url: 'data:image/jpeg;base64,' + b64 }
+  ];
+
+  log('visionEnrich → request', { model: vision, displayPath, ocrLen: (ocrText || '').length });
+
+  async function callResponses(withNewStyle){
+    const base = {
+      model: vision,
+      input: [
+        { role: 'system', content: system },
+        { role: 'user', content: userContent }
+      ]
+    };
+    // New-style JSON mode (some server versions require this)
+    if (withNewStyle) {
+      base.text = { format: { type: 'json_object' } };
+    } else {
+      // Old-style JSON mode (some server/SDK combos still expect this)
+      base.response_format = { type: 'json_object' };
+    }
+    return client.responses.create(base);
+  }
+
+  let resp;
+  try {
+    // Try new-style first
+    resp = await callResponses(true);
+  } catch (e1) {
+    log('visionEnrich → new-style JSON mode failed:', e1?.status, e1?.message || e1);
+    // Retry once with old-style
+    try {
+      resp = await callResponses(false);
+    } catch (e2) {
+      log('visionEnrich → old-style JSON mode also failed:', e2?.status, e2?.message || e2);
+      throw e2;
+    }
+  }
+
+  const raw = resp?.output_text || JSON.stringify(resp);
+  log('visionEnrich → raw output_text:', trim(raw));
+  log('visionEnrich → meta:', { id: resp?.id, model: resp?.model, timeMs: Date.now() - t0 });
+
+  try {
+    // strip any code fences just in case
+    const jsonStr = extractJSONBlock(raw);
+    const parsed = jsonStr ? JSON.parse(jsonStr) : null;
+
+    // light normalization to avoid nulls/shape mismatches
+    const norm = parsed || {};
+    if (!Array.isArray(norm.primaryCharacters)) norm.primaryCharacters = norm.primaryCharacters ? [String(norm.primaryCharacters)] : [];
+    if (!norm.variant || typeof norm.variant !== 'object') norm.variant = { isVariant: false, label: '' };
+    if (norm.variant.label == null) norm.variant.label = '';
+    if (!Array.isArray(norm.keywords)) norm.keywords = norm.keywords ? [String(norm.keywords)] : [];
+    if (typeof norm.confidence !== 'number') {
+      const c = String(norm.confidence ?? '').toLowerCase();
+      const map = { low: 0.4, medium: 0.6, high: 0.8 };
+      norm.confidence = Number.isFinite(Number(norm.confidence)) ? Number(norm.confidence) : (map[c] ?? 0.6);
+    }
+
+    log('visionEnrich → parsed/normalized:', trim(safeJSON(norm)));
+    return norm;
+  } catch (e) {
+    log('visionEnrich → parse error. Returning null.', e?.message || e);
+    return null;
+  }
+}
+
+export async function priceWithLLM({ meta, condition, heuristicNotes }){
+  const t0 = Date.now();
+  const { text } = getModels();
+
+  const prompt =
+    'Given metadata (JSON), estimate resale price (USD) for a raw copy assuming typical online marketplaces. ' +
+    'Provide low/mid/high and a suggested single number. Consider publisher, key characters, era, first appearances, ' +
+    'variant, and condition (1–10). Explain factors briefly. Return strictly JSON { suggested, low, mid, high, factors, confidence }.\n\n' +
+    'metadata: ' + JSON.stringify(meta) + '\n' +
+    'condition: ' + JSON.stringify(condition) + '\n' +
+    'notes: ' + (heuristicNotes || '');
+
+  log('priceWithLLM → request', {
+    model: text, condition,
+    metaPreview: trim(safeJSON(meta), 1000),
+    notes: heuristicNotes
+  });
+
+  let resp;
+  try {
+    resp = await client.chat.completions.create({
+      model: text,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },   // <— force JSON mode
+      messages: [
+        { role: 'system', content: 'You are a pricing assistant for vintage and modern comic books. Be conservative if unsure.' },
+        { role: 'user', content: prompt }
+      ]
+    });
+  } catch (e) {
+    log('priceWithLLM → API ERROR', e?.status || '', e?.message || e);
+    throw e;
+  }
+
+  const choice = resp?.choices?.[0]?.message?.content || '';
+  log('priceWithLLM → raw message:', trim(choice));
+  log('priceWithLLM → usage:', resp?.usage);
+  log('priceWithLLM → meta:', { id: resp?.id, model: resp?.model, timeMs: Date.now() - t0 });
+
+  try {
+    const jsonStr = extractJSONBlock(choice);
+    const parsed = jsonStr ? JSON.parse(jsonStr) : null;
+    const normalized = normalizePriceJSON(parsed);
+    log('priceWithLLM → parsed/normalized:', normalized);
+    return normalized;
+  } catch (e) {
+    log('priceWithLLM → parse error. Returning null.', e?.message || e);
+    return null;
+  }
+}
+
+export async function listingWithLLM(meta){
+  const t0 = Date.now();
+  const { text } = getModels();
+
+  const prompt =
+    'Create a concise 70-char title and 3–5 bullets for a sale listing. Emphasize series, issue, characters, variant, year. ' +
+    'No hyperbole. Return strictly JSON { title, bullets:[], hashtags:[] }.\n\n' +
+    'metadata: ' + JSON.stringify(meta);
+
+  log('listingWithLLM → request', { model: text, metaPreview: trim(safeJSON(meta), 1000) });
+
+  let resp;
+  try {
+    resp = await client.chat.completions.create({
+      model: text,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },   // <— force JSON mode
+      messages: [
+        { role: 'system', content: 'You write concise, factual marketplace listings for comic books.' },
+        { role: 'user', content: prompt }
+      ]
+    });
+  } catch (e) {
+    log('listingWithLLM → API ERROR', e?.status || '', e?.message || e);
+    throw e;
+  }
+
+  const choice = resp?.choices?.[0]?.message?.content || '';
+  log('listingWithLLM → raw message:', trim(choice));
+  log('listingWithLLM → usage:', resp?.usage);
+  log('listingWithLLM → meta:', { id: resp?.id, model: resp?.model, timeMs: Date.now() - t0 });
+
+  try {
+    const jsonStr = extractJSONBlock(choice);
+    const parsed = jsonStr ? JSON.parse(jsonStr) : null;
+    log('listingWithLLM → parsed JSON:', parsed);
+    return parsed;
+  } catch (e) {
+    log('listingWithLLM → parse error. Returning null.', e?.message || e);
+    return null;
+  }
+}

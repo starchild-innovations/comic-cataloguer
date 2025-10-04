@@ -1,0 +1,77 @@
+{
+  "name": "comic-cataloguer",
+  "version": "1.0.0",
+  "description": "Desktop Electron app to catalog comic covers, enrich with OpenAI, and estimate prices.",
+  "main": "electron/main.js",
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "cross-env PORT=4310 concurrently \"nodemon --watch server --exec node server/index.js\" \"wait-on tcp:4310 && electron .\"",
+    "start": "cross-env PORT=4310 electron .",
+    "build": "echo 'No bundler needed for vanilla JS'",
+    "test": "node --test tests/*.test.js",
+    "seed": "node scripts/seed.js",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "concurrently": "^9.0.1",
+    "cors": "^2.8.5",
+    "dayjs": "^1.11.13",
+    "dotenv": "^16.4.5",
+    "exifr": "^7.1.3",
+    "express": "^4.19.2",
+    "helmet": "^7.1.0",
+    "mime-types": "^2.1.35",
+    "mongoose": "^8.6.0",
+    "multer": "^1.4.5-lts.1",
+    "openai": "^4.58.1",
+    "pino": "^9.3.2",
+    "sharp": "0.32.6",
+    "tesseract.js": "^5.1.0"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^30.0.8",
+    "electron-builder": "^24.13.3",
+    "nodemon": "^3.1.4",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.yourdomain.comiccataloguer",
+    "productName": "Comic Cataloguer",
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "renderer/**/*",
+      "data/**/*",
+      "package.json",
+      ".env.example"
+    ],
+    "extraResources": [
+      {
+        "from": "data/",
+        "to": "data/",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "publisherName": "Your Name"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
+  }
+}

@@ -1,0 +1,83 @@
+
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mongoose from 'mongoose';
+import dotenv from 'dotenv';
+import pino from 'pino';
+
+import uploadRoutes from './routes/upload.js';
+import enrichRoutes from './routes/enrich.js';
+import priceRoutes from './routes/price.js';
+import comicsRoutes from './routes/comics.js';
+import exportRoutes from './routes/export.js';
+import listingRoutes from './routes/listing.js';
+import errorMiddleware from './middleware/error.js';
+import filesRoutes from './routes/files.js';
+
+
+dotenv.config();
+const logger = pino({ level: 'info' });
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const PORT = Number(process.env.PORT || 4310);
+const MONGODB_URI = process.env.MONGODB_URI;
+
+let serverRef = null;
+
+export function getPort(){ return PORT; }
+
+export async function spawnServer(){
+  const app = express();
+
+  // Security & JSON
+  app.use(helmet());
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true }));
+  app.use(cors({ origin: [/^http:\/\/localhost(:\d+)?$/], credentials: false }));
+  app.use('/api', filesRoutes);
+
+  // Connect DB
+// MongoDB Connection
+await mongoose.connect(MONGODB_URI, {
+  useNewUrlParser: true,
+  useUnifiedTopology: true
+}).then(() => {
+  console.log('Connected to MongoDB');
+}).catch(err => {
+  console.error('MongoDB connection error:', err);
+});
+
+  // Static renderer
+  const rendererDir = path.resolve(__dirname, '../renderer');
+  app.use(express.static(rendererDir));
+
+  // API routes
+  app.use('/api', uploadRoutes);
+  app.use('/api', enrichRoutes);
+  app.use('/api', priceRoutes);
+  app.use('/api', comicsRoutes);
+  app.use('/api', exportRoutes);
+  app.use('/api', listingRoutes);
+
+  // Fallback to SPA
+  app.get('*', (_req, res) => res.sendFile(path.join(rendererDir, 'index.html')));
+
+  // Errors
+  app.use(errorMiddleware);
+
+  await new Promise(resolve => {
+    serverRef = app.listen(PORT, () => {
+      logger.info({ PORT }, 'Server listening');
+      resolve();
+    });
+  });
+  return serverRef;
+}
+
+if (process.argv[1] && process.argv[1].endsWith('index.js')) {
+  // Allow standalone run for dev
+  spawnServer();
+}

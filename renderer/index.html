@@ -1,0 +1,31 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Comic Cataloguer</title>
+  <link rel="stylesheet" href="/index.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">📚 Comic Cataloguer</div>
+    <input id="globalSearch" class="search" placeholder="Search title / series / characters..." />
+    <div class="top-actions">
+      <button id="btnUpload">Add Comics (U)</button>
+      <button id="btnSettings">Settings</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="filters" id="filtersPanel"></aside>
+    <main class="grid" id="grid"></main>
+    <section class="drawer" id="drawer"></section>
+  </div>
+
+  <input type="file" id="fileInput" accept="image/*" multiple hidden />
+  <div id="toasts"></div>
+
+  <script type="module" src="/index.js"></script>
+</body>
+</html>

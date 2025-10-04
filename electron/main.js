@@ -1,0 +1,42 @@
+
+import path from 'node:path';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { fileURLToPath } from 'node:url';
+import { spawnServer, getPort } from '../server/index.js';
+import dotenv from 'dotenv';
+
+dotenv.config();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let mainWindow;
+
+function createWindow(serverPort){
+  mainWindow = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    backgroundColor: '#0b0f1a',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  const url = `http://localhost:${serverPort}`;
+  mainWindow.loadURL(url);
+  mainWindow.on('closed', () => { mainWindow = null; });
+
+  ipcMain.handle('open-external', (e, link) => shell.openExternal(link));
+}
+
+app.whenReady().then(async () => {
+  const server = await spawnServer();
+  createWindow(getPort());
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(getPort());
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

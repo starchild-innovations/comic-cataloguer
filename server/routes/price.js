@@ -8,20 +8,21 @@ const router = Router();
 router.post('/price/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { condition = { rating: 7, notes: '' } } = req.body || {};
+    const { condition = { rating: 7, notes: '' }, mode } = req.body || {};
+    const finalMode = mode || process.env.PRICE_HEURISTIC || 'balanced';
 
     const doc = await Comic.findById(id);
     if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
 
     const meta = doc.userEdits?.title ? { ...doc.enriched, ...doc.userEdits } : (doc.enriched || {});
     console.log('[PRICE] meta:', JSON.stringify(meta));
-    console.log('[PRICE] condition:', condition);
+    console.log('[PRICE] condition:', condition, 'mode:', finalMode);
 
-    const llm = await priceWithLLM({ meta, condition, heuristicNotes: `Mode=${process.env.PRICE_HEURISTIC}` });
+    const llm = await priceWithLLM({ meta, condition, heuristicNotes: `Mode=${finalMode}` });
     console.log('[PRICE] llm response:', llm);
 
     const base = llm?.suggested || 12;
-    const h = heuristicAdjust(base, condition.rating, meta, process.env.PRICE_HEURISTIC);
+    const h = heuristicAdjust(base, condition.rating, meta, finalMode);
     console.log('[PRICE] heuristic:', h);
 
     const merged = {
@@ -35,6 +36,7 @@ router.post('/price/:id', async (req, res, next) => {
     console.log('[PRICE] merged:', merged);
 
     doc.pricing.push({ ...merged, model: process.env.OPENAI_MODEL_TEXT });
+    doc.latestPriceSuggested = merged.suggested;
     doc.status = 'priced';
     await doc.save();
 

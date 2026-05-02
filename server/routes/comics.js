@@ -1,36 +1,79 @@
-
 import { Router } from 'express';
+import path from 'node:path';
+import fsp from 'node:fs/promises';
 import Comic from '../models/Comic.js';
+
+const AUDIT_CAP = 200;
+const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
 
 const router = Router();
 
+const SORTS = {
+  recent:     { createdAt: -1 },
+  oldest:     { createdAt: 1 },
+  priceDesc:  { latestPriceSuggested: -1, createdAt: -1 },
+  priceAsc:   { latestPriceSuggested: 1, createdAt: -1 },
+  publisher:  { 'enriched.publisher': 1, 'enriched.series': 1 },
+  yearAsc:    { 'enriched.coverDate': 1 },
+  yearDesc:   { 'enriched.coverDate': -1 },
+};
+
 router.get('/comics', async (req, res, next) => {
   try {
-    const { q, publisher, yearMin, yearMax, characters, status, page=1, limit=40 } = req.query;
+    const {
+      q, publisher, yearMin, yearMax, characters, status,
+      hasPricing, needsReview, missingData,
+      includeDeleted,
+      sort = 'recent',
+      page = 1, limit = 40
+    } = req.query;
+
     const filter = {};
+    if (!truthy(includeDeleted)) filter.deletedAt = null;
     if (publisher) filter['enriched.publisher'] = publisher;
     if (status) filter.status = status;
 
     if (yearMin || yearMax) {
-      const min = yearMin ? String(yearMin) : '0000';
-      const max = yearMax ? String(yearMax) : '9999';
-      filter['enriched.coverDate'] = { $gte: `${min}`, $lte: `${max}-12-31` };
+      const minN = yearMin ? parseInt(yearMin, 10) : 0;
+      const maxN = yearMax ? parseInt(yearMax, 10) : 9999;
+      const min = String(Number.isFinite(minN) ? minN : 0).padStart(4, '0');
+      const max = String(Number.isFinite(maxN) ? maxN : 9999).padStart(4, '0');
+      filter['enriched.coverDate'] = { $gte: min, $lte: `${max}-12-31` };
     }
 
     if (characters) {
       const arr = Array.isArray(characters) ? characters : String(characters).split(',');
-      filter['enriched.primaryCharacters'] = { $in: arr };
+      filter['enriched.primaryCharacters'] = { $in: arr.map(s => s.trim()).filter(Boolean) };
     }
 
-    let query = Comic.find(filter).sort({ createdAt: -1 });
-
-    if (q) {
-      query = Comic.find({ $text: { $search: q }, ...filter });
+    if (truthy(hasPricing)) filter.latestPriceSuggested = { $exists: true, $ne: null };
+    if (truthy(needsReview)) filter['enriched.confidence'] = { $lt: 0.6 };
+    if (truthy(missingData)) {
+      const missingClause = { $or: [
+        { 'enriched.title': { $in: [null, ''] } },
+        { 'enriched.title': { $exists: false } }
+      ] };
+      filter.$and = (filter.$and || []).concat([missingClause]);
     }
 
-    const skip = (Number(page)-1) * Number(limit);
-    const data = await query.skip(skip).limit(Number(limit));
-    res.json({ ok: true, data });
+    if (q) filter.$text = { $search: String(q) };
+
+    const sortSpec = SORTS[String(sort)] || SORTS.recent;
+    const skip = (Number(page) - 1) * Number(limit);
+
+    const [data, total] = await Promise.all([
+      Comic.find(filter).sort(sortSpec).skip(skip).limit(Number(limit)),
+      Comic.countDocuments(filter)
+    ]);
+
+    res.json({ ok: true, data, meta: { total, page: Number(page), limit: Number(limit) } });
+  } catch (e) { next(e); }
+});
+
+router.get('/comics/publishers', async (_req, res, next) => {
+  try {
+    const list = await Comic.distinct('enriched.publisher', { deletedAt: null });
+    res.json({ ok: true, data: list.filter(Boolean).sort() });
   } catch (e) { next(e); }
 });
 
@@ -53,20 +96,68 @@ router.patch('/comics/:id', async (req, res, next) => {
     const before = doc.toObject();
     for (const [k, v] of Object.entries(input)) {
       doc.set(k, v);
-      // audit per field (shallow)
       doc.audit.push({ at: new Date(), field: k, from: before[k], to: v });
+    }
+    // Cap audit trail to last AUDIT_CAP entries
+    if (doc.audit.length > AUDIT_CAP) {
+      doc.audit = doc.audit.slice(-AUDIT_CAP);
     }
     await doc.save();
     res.json({ ok: true, data: doc });
   } catch (e) { next(e); }
 });
 
+// Soft-delete: marks deletedAt; reversible via /restore
 router.delete('/comics/:id', async (req, res, next) => {
   try {
-    const doc = await Comic.findByIdAndDelete(req.params.id);
+    const hard = truthy(req.query.hard);
+    if (hard) {
+      const doc = await Comic.findByIdAndDelete(req.params.id);
+      if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
+      await removeImageDir(String(doc._id));
+      return res.json({ ok: true, data: doc._id });
+    }
+    const doc = await Comic.findById(req.params.id);
     if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
+    doc.deletedAt = new Date();
+    await doc.save();
     res.json({ ok: true, data: doc._id });
   } catch (e) { next(e); }
 });
+
+async function removeImageDir(id) {
+  const dir = path.join(IMAGE_DIR, id);
+  const resolved = path.resolve(dir);
+  if (!resolved.startsWith(IMAGE_DIR)) return; // traversal guard
+  try { await fsp.rm(resolved, { recursive: true, force: true }); } catch {}
+}
+
+router.post('/comics/:id/restore', async (req, res, next) => {
+  try {
+    const doc = await Comic.findById(req.params.id);
+    if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
+    doc.deletedAt = null;
+    await doc.save();
+    res.json({ ok: true, data: doc._id });
+  } catch (e) { next(e); }
+});
+
+router.post('/comics/bulk-delete', async (req, res, next) => {
+  try {
+    const { ids = [] } = req.body || {};
+    if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ ok: false, error: 'No ids' });
+    const r = await Comic.updateMany(
+      { _id: { $in: ids }, deletedAt: null },
+      { $set: { deletedAt: new Date() } }
+    );
+    res.json({ ok: true, data: { matched: r.matchedCount, modified: r.modifiedCount } });
+  } catch (e) { next(e); }
+});
+
+function truthy(v) {
+  if (v === true) return true;
+  if (typeof v === 'string') return /^(1|true|yes|on)$/i.test(v);
+  return false;
+}
 
 export default router;

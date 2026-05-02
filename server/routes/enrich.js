@@ -28,7 +28,7 @@ router.post('/enrich/:id', async (req, res, next) => {
 
     doc.rawOcrText = ocrText || null;
     doc.enriched = enriched;
-    doc.status = 'enriched';
+    if (doc.status === 'new') doc.status = 'enriched';
     await doc.save();
     await incEnrich();
 

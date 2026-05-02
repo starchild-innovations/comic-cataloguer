@@ -14,6 +14,9 @@ import priceRoutes from './routes/price.js';
 import comicsRoutes from './routes/comics.js';
 import exportRoutes from './routes/export.js';
 import listingRoutes from './routes/listing.js';
+import compsRoutes from './routes/comps.js';
+import statsRoutes from './routes/stats.js';
+import limitsRoutes from './routes/limits.js';
 import errorMiddleware from './middleware/error.js';
 import filesRoutes from './routes/files.js';
 
@@ -39,16 +42,14 @@ export async function spawnServer(){
   app.use(cors({ origin: [/^http:\/\/localhost(:\d+)?$/], credentials: false }));
   app.use('/api', filesRoutes);
 
-  // Connect DB
-// MongoDB Connection
-await mongoose.connect(MONGODB_URI, {
-  useNewUrlParser: true,
-  useUnifiedTopology: true
-}).then(() => {
-  console.log('Connected to MongoDB');
-}).catch(err => {
-  console.error('MongoDB connection error:', err);
-});
+  if (!MONGODB_URI) throw new Error('MONGODB_URI is not set');
+  try {
+    await mongoose.connect(MONGODB_URI);
+    logger.info('Connected to MongoDB');
+  } catch (err) {
+    logger.error({ err }, 'MongoDB connection failed');
+    throw err;
+  }
 
   // Static renderer
   const rendererDir = path.resolve(__dirname, '../renderer');
@@ -61,6 +62,9 @@ await mongoose.connect(MONGODB_URI, {
   app.use('/api', comicsRoutes);
   app.use('/api', exportRoutes);
   app.use('/api', listingRoutes);
+  app.use('/api', compsRoutes);
+  app.use('/api', statsRoutes);
+  app.use('/api', limitsRoutes);
 
   // Fallback to SPA
   app.get('*', (_req, res) => res.sendFile(path.join(rendererDir, 'index.html')));

@@ -1,12 +1,40 @@
-// renderer/components/grid.js
 let gridEl;
+let selection = new Set();
+let onSelectionChange = null;
 
-export function initGrid() {
+export function initGrid(opts = {}) {
   gridEl = document.getElementById('grid');
+  onSelectionChange = opts.onSelectionChange || null;
+}
+
+export function getSelection() {
+  return [...selection];
+}
+
+export function clearSelection() {
+  selection.clear();
+  document.body.classList.remove('has-selection');
+  gridEl?.querySelectorAll('.card.selected').forEach(c => c.classList.remove('selected'));
+  gridEl?.querySelectorAll('.card-checkbox').forEach(c => { c.checked = false; });
+  notifySelection();
+}
+
+export function showSkeletons(count = 12) {
+  if (!gridEl) return;
+  gridEl.replaceChildren();
+  for (let i = 0; i < count; i++) {
+    const card = document.createElement('div');
+    card.className = 'skeleton-card';
+    const t = document.createElement('div'); t.className = 'skeleton-thumb';
+    const l1 = document.createElement('div'); l1.className = 'skeleton-line';
+    const l2 = document.createElement('div'); l2.className = 'skeleton-line short';
+    card.append(t, l1, l2);
+    gridEl.appendChild(card);
+  }
 }
 
 function fallbackThumbDataURI() {
-  var svg =
+  const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="320">' +
     '<rect width="100%" height="100%" fill="#0b1220"/>' +
     '<text x="50%" y="50%" fill="#9ca3af" font-size="20" text-anchor="middle" dominant-baseline="middle">No image</text>' +
@@ -14,87 +42,149 @@ function fallbackThumbDataURI() {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
-export function renderGrid(items, onSelect, onAction) {
+export function renderGrid(items, onSelect, onAction, opts = {}) {
   if (!gridEl) return;
-  gridEl.innerHTML = '';
+  if (!opts.append) gridEl.replaceChildren();
+
   if (!Array.isArray(items)) return;
-
-  for (var i = 0; i < items.length; i++) {
-    var it = items[i] || {};
-
-    var el = document.createElement('div');
-    el.className = 'card';
-
-    // Correct HTTP URL: /api/file/:id/thumb (NOT the filesystem path)
-    var img = document.createElement('img');
-    img.className = 'thumb';
-    var thumbUrl = it && it._id ? '/api/file/' + it._id + '/thumb' : fallbackThumbDataURI();
-    img.src = thumbUrl;
-    img.alt = 'thumb';
-    img.onerror = function () {
-      // if the HTTP fetch 404s or fails, show fallback instead of a broken image
-      if (img.src.indexOf('/api/file/') !== -1) img.src = fallbackThumbDataURI();
-    };
-
-    var quickDiv = document.createElement('div');
-    quickDiv.className = 'quick';
-
-    var enrichBtn = document.createElement('button');
-    enrichBtn.setAttribute('data-act', 'enrich');
-    enrichBtn.textContent = 'Enrich';
-
-    var priceBtn = document.createElement('button');
-    priceBtn.setAttribute('data-act', 'price');
-    priceBtn.textContent = 'Price';
-
-    var deleteBtn = document.createElement('button');
-    deleteBtn.setAttribute('data-act', 'delete');
-    deleteBtn.textContent = 'Del';
-
-    quickDiv.appendChild(enrichBtn);
-    quickDiv.appendChild(priceBtn);
-    quickDiv.appendChild(deleteBtn);
-
-    var metaDiv = document.createElement('div');
-    metaDiv.className = 'meta';
-
-    var titleDiv = document.createElement('div');
-    titleDiv.className = 'title';
-    titleDiv.textContent = it.enriched && it.enriched.title ? it.enriched.title : 'Untitled';
-
-    var seriesDiv = document.createElement('div');
-    var seriesText = '';
-    if (it.enriched && it.enriched.series) seriesText += it.enriched.series;
-    seriesText += ' ';
-    if (it.enriched && it.enriched.issueNumber) seriesText += it.enriched.issueNumber;
-    seriesDiv.textContent = seriesText;
-
-    var publisherDiv = document.createElement('div');
-    publisherDiv.textContent = it.enriched && it.enriched.publisher ? it.enriched.publisher : '';
-
-    metaDiv.appendChild(titleDiv);
-    metaDiv.appendChild(seriesDiv);
-    metaDiv.appendChild(publisherDiv);
-
-    el.appendChild(img);
-    el.appendChild(quickDiv);
-    el.appendChild(metaDiv);
-
-    img.addEventListener('click', (function (id) {
-      return function () { if (typeof onSelect === 'function') onSelect(id); };
-    })(it._id));
-
-    var actionHandler = function (act, id) {
-      return function (ev) {
-        ev.stopPropagation();
-        if (typeof onAction === 'function') onAction(act, id);
-      };
-    };
-
-    enrichBtn.addEventListener('click', actionHandler('enrich', it._id));
-    priceBtn.addEventListener('click', actionHandler('price', it._id));
-    deleteBtn.addEventListener('click', actionHandler('delete', it._id));
-
-    gridEl.appendChild(el);
+  if (!items.length && !opts.append) {
+    const empty = document.createElement('div');
+    empty.className = 'muted';
+    empty.style.padding = '40px';
+    empty.textContent = 'No comics yet — drop images here or click Add Comics.';
+    gridEl.appendChild(empty);
+    return;
   }
+
+  for (const it of items) {
+    gridEl.appendChild(buildCard(it, onSelect, onAction));
+  }
+}
+
+function buildCard(it, onSelect, onAction) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = it._id;
+  if (selection.has(it._id)) el.classList.add('selected');
+
+  // checkbox (top-left)
+  const cbWrap = document.createElement('label');
+  cbWrap.className = 'checkbox-wrap';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.className = 'card-checkbox';
+  cb.checked = selection.has(it._id);
+  cb.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSelect(it._id, cb.checked, el);
+  });
+  cbWrap.appendChild(cb);
+  el.appendChild(cbWrap);
+
+  // thumbnail
+  const img = document.createElement('img');
+  img.className = 'thumb';
+  img.alt = 'cover';
+  img.loading = 'lazy';
+  img.src = it._id ? `/api/file/${it._id}/thumb` : fallbackThumbDataURI();
+  img.onerror = () => {
+    if (img.src.indexOf('/api/file/') !== -1) img.src = fallbackThumbDataURI();
+  };
+  el.appendChild(img);
+
+  // quick actions (top-right)
+  const quick = document.createElement('div');
+  quick.className = 'quick';
+  quick.append(
+    quickBtn('Enrich', 'enrich'),
+    quickBtn('Price', 'price'),
+    quickBtn('Del', 'delete', 'Move to trash (undoable)')
+  );
+  quick.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      onAction && onAction(btn.dataset.act, it._id);
+    });
+  });
+  el.appendChild(quick);
+
+  // meta
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+
+  const title = document.createElement('div');
+  title.className = 'title';
+  title.textContent = (it.enriched && it.enriched.title) || 'Untitled';
+  meta.appendChild(title);
+
+  const seriesText = [
+    it.enriched?.series || '',
+    it.enriched?.issueNumber ? `#${it.enriched.issueNumber}` : ''
+  ].filter(Boolean).join(' ');
+  if (seriesText) {
+    const s = document.createElement('div');
+    s.textContent = seriesText;
+    meta.appendChild(s);
+  }
+
+  const pubYear = [
+    it.enriched?.publisher || '',
+    (it.enriched?.coverDate || '').slice(0, 4)
+  ].filter(Boolean).join(' • ');
+  if (pubYear) {
+    const p = document.createElement('div');
+    p.textContent = pubYear;
+    meta.appendChild(p);
+  }
+
+  // bottom row: status + price
+  const bottom = document.createElement('div');
+  bottom.className = 'row-bottom';
+  const status = it.status || 'new';
+  const pill = document.createElement('span');
+  pill.className = `status-pill s-${status}`;
+  pill.textContent = status;
+  bottom.appendChild(pill);
+
+  if (Number.isFinite(it.latestPriceSuggested)) {
+    const price = document.createElement('span');
+    price.className = 'price';
+    price.textContent = `$${it.latestPriceSuggested}`;
+    bottom.appendChild(price);
+  }
+  meta.appendChild(bottom);
+
+  el.appendChild(meta);
+
+  // click anywhere on card opens drawer
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('.checkbox-wrap') || e.target.closest('.quick')) return;
+    onSelect && onSelect(it._id);
+  });
+
+  return el;
+}
+
+function quickBtn(text, act, title) {
+  const b = document.createElement('button');
+  b.dataset.act = act;
+  b.textContent = text;
+  if (title) b.title = title;
+  return b;
+}
+
+function toggleSelect(id, checked, cardEl) {
+  if (checked) {
+    selection.add(id);
+    cardEl.classList.add('selected');
+  } else {
+    selection.delete(id);
+    cardEl.classList.remove('selected');
+  }
+  document.body.classList.toggle('has-selection', selection.size > 0);
+  notifySelection();
+}
+
+function notifySelection() {
+  if (typeof onSelectionChange === 'function') onSelectionChange([...selection]);
 }

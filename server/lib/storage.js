@@ -7,6 +7,13 @@ import mime from 'mime-types';
 
 const IMAGE_DIR = process.env.IMAGE_DIR || './data/images';
 
+function withWarnings(pipeline, label) {
+  pipeline.on('warning', (w) => {
+    console.warn(`[sharp:${label}]`, w?.message || w);
+  });
+  return pipeline;
+}
+
 export async function ensureDir(p){ await fsp.mkdir(p, { recursive: true }); }
 
 export async function saveAndDerive(file, id){
@@ -39,7 +46,7 @@ export async function saveAndDerive(file, id){
 
   // Display (1600px wide JPEG)
   const displayPath = path.join(baseDir, `display.jpg`);
-  await sharp(file.path, { failOn: 'none' })
+  await withWarnings(sharp(file.path, { failOn: 'none' }), 'display')
     .rotate()
     .resize({ width: 1600, withoutEnlargement: true })
     .jpeg({ quality: 85 })
@@ -47,7 +54,7 @@ export async function saveAndDerive(file, id){
 
   // Thumb (square 512 JPEG)
   const thumbPath = path.join(baseDir, `thumb.jpg`);
-  await sharp(file.path, { failOn: 'none' })
+  await withWarnings(sharp(file.path, { failOn: 'none' }), 'thumb')
     .rotate()
     .resize({ width: 512, height: 512, fit: 'cover', position: 'attention' })
     .jpeg({ quality: 85 })

@@ -1,90 +1,396 @@
-
 import * as API from './api.js';
 import { toast } from './toasts.js';
+import { openModal } from './modal.js';
+import { getSettings } from './settings.js';
 
-export async function initDrawer(id, onUpdated){
+let currentId = null;
+let currentOnUpdated = null;
+let currentReady = false; // true once form fields are mounted
+
+export async function initDrawer(id, onUpdated) {
+  currentId = id;
+  currentOnUpdated = onUpdated;
+  currentReady = false;
+
   const wrap = document.getElementById('drawer');
-  wrap.innerHTML = '<div class="section">Loading…</div>';
+  wrap.classList.add('open');
+  wrap.replaceChildren(sectionWithText('Loading…'));
+
   const { ok, data } = await API.getComic(id);
-  if (!ok) return wrap.innerHTML = '<div class="section">Failed to load</div>';
+  if (!ok || !data) {
+    wrap.replaceChildren(sectionWithText('Failed to load'));
+    return;
+  }
 
-  const meta = { ...(data.enriched||{}), ...(data.userEdits||{}) };
-  wrap.innerHTML = `
-    <div class="header">
-      <img class="preview" src="file://${data.files.displayPath}" />
-      <div>
-        <h2>${meta.title || 'Untitled'}</h2>
-        <div class="tags">${(meta.primaryCharacters||[]).map(c=>`<span class="badge">${c}</span>`).join('')}</div>
-        <div style="margin-top:8px; color:#9ca3af">${meta.summary||''}</div>
-      </div>
-    </div>
+  const meta = { ...(data.enriched || {}), ...(data.userEdits || {}) };
 
-    <div class="section">
-      <div class="row">
-        ${field('Title','title', meta.title)}
-        ${field('Series','series', meta.series)}
-        ${field('Issue #','issueNumber', meta.issueNumber)}
-        ${field('Publisher','publisher', meta.publisher)}
-        ${field('Cover Date (YYYY-MM)','coverDate', meta.coverDate)}
-        ${field('Characters (comma)','primaryCharacters', (meta.primaryCharacters||[]).join(','))}
-        ${field('Variant Label','variantLabel', meta.variant?.label || '')}
-        ${field('Barcode','barcode', meta.barcode || '')}
-      </div>
-      ${area('Notes/Tags (comma)','tags', (data.tags||[]).join(','))}
-      <div class="row">
-        ${field('Condition (1-10)','condition', data.condition?.rating ?? 7, 'number')}
-      </div>
-      <div style="display:flex; gap:8px; margin-top:10px">
-        <button id="saveEdit">Save (S)</button>
-        <button id="priceNow">Price (P)</button>
-        <button id="listingNow">Listing (L)</button>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>Pricing history</h3>
-      <div>${(data.pricing||[]).map(p=>`<div class="badge">$${p.suggested} (low $${p.low} / high $${p.high})</div>`).join(' ') || '<span class="muted">None</span>'}</div>
-    </div>
-
-    <div class="section">
-      <h3>Audit trail</h3>
-      <div style="max-height:180px; overflow:auto">${(data.audit||[]).slice(-20).map(a=>`<div class="badge">${new Date(a.at).toLocaleString()} • ${a.field}</div>`).join(' ') || '—'}</div>
-    </div>
-  `;
-
-  document.getElementById('saveEdit').onclick = async () => {
-    const payload = collect();
-    const res = await API.updateComic(id, payload);
-    toast(res.ok ? 'Saved' : 'Save failed');
-    onUpdated && onUpdated();
-  };
-
-  document.getElementById('priceNow').onclick = async () => {
-    const rating = Number(document.querySelector('[name=condition]').value || 7);
-    const res = await API.price(id, { condition: { rating, notes: '' } });
-    toast(res.ok ? 'Priced' : 'Pricing failed');
-    onUpdated && onUpdated();
-  };
-
-  document.getElementById('listingNow').onclick = async () => {
-    const r = await API.listing(id);
-    if (!r.ok) return toast('Listing failed');
-    const txt = `${r.data.title}\n- ${r.data.bullets.join('\n- ')}\n${r.data.hashtags.join(' ')}`;
-    await navigator.clipboard.writeText(txt);
-    toast('Listing copied to clipboard');
-  };
+  wrap.replaceChildren(
+    buildHeader(id, meta, data),
+    buildEditorSection(meta, data),
+    buildPricingSection(data.pricing || []),
+    buildAuditSection(data.audit || [])
+  );
+  currentReady = true;
 }
 
-function field(label, name, value='', type='text'){
-  return `<div class="field"><div class="label">${label}</div><input class="input" name="${name}" type="${type}" value="${value??''}"></div>`
-}
-function area(label, name, value=''){
-  return `<div class="field"><div class="label">${label}</div><textarea class="input" name="${name}" rows="3">${value??''}</textarea></div>`
+export function closeDrawer() {
+  const wrap = document.getElementById('drawer');
+  wrap.classList.remove('open');
+  wrap.replaceChildren();
+  currentId = null;
+  currentReady = false;
 }
 
-function collect(){
-  const get = n => document.querySelector(`[name=${n}]`)?.value || '';
-  const chars = get('primaryCharacters').split(',').map(s=>s.trim()).filter(Boolean);
+function saveCurrent() { if (currentId && currentReady) doSave(currentId, currentOnUpdated); }
+function priceCurrent() { if (currentId && currentReady) doPrice(currentId, currentOnUpdated); }
+function listingCurrent() { if (currentId && currentReady) doListing(currentId); }
+
+async function doSave(id, onUpdated) {
+  const payload = collect();
+  const res = await API.updateComic(id, payload);
+  toast(res.ok ? 'Saved' : 'Save failed');
+  onUpdated && onUpdated();
+}
+
+async function doPrice(id, onUpdated) {
+  const ratingEl = document.querySelector('[name=condition]');
+  const rating = Number((ratingEl && ratingEl.value) || 7);
+  const t = toast('Pricing…', { progress: true });
+  const settings = getSettings();
+  const res = await API.price(id, { condition: { rating, notes: '' }, mode: settings.pricingMode });
+  t.done(res.ok ? 'Priced' : 'Pricing failed');
+  onUpdated && onUpdated();
+  if (res.ok && currentId === id) initDrawer(id, onUpdated);
+}
+
+async function doListing(id) {
+  const r = await API.listing(id);
+  if (!r.ok) return toast('Listing failed');
+  showListingPane(r.data);
+}
+
+async function doReEnrich(id) {
+  const hintEl = document.querySelector('[name=hint]');
+  const hint = hintEl ? hintEl.value.trim() : '';
+  const t = toast('Enriching…', { progress: true });
+  const res = await API.enrich(id, { hint });
+  t.done(res.ok ? 'Enriched' : (res.error || 'Failed'));
+  if (currentOnUpdated) currentOnUpdated();
+  if (res.ok && currentId === id) initDrawer(id, currentOnUpdated);
+}
+
+document.addEventListener('shortcut:save', saveCurrent);
+document.addEventListener('shortcut:price', priceCurrent);
+document.addEventListener('shortcut:listing', listingCurrent);
+
+function buildHeader(id, meta, data) {
+  const header = el('div', { class: 'header' });
+
+  const img = el('img', { class: 'preview', src: `/api/file/${id}/display`, alt: 'cover' });
+  img.addEventListener('click', () => openLightbox(id));
+  img.onerror = () => { img.style.display = 'none'; };
+  header.appendChild(img);
+
+  const right = el('div', { style: 'flex:1; min-width:0' });
+  right.appendChild(el('h2', {}, meta.title || 'Untitled'));
+
+  const tags = el('div', { class: 'tags' });
+  (meta.primaryCharacters || []).forEach(c => tags.appendChild(el('span', { class: 'badge' }, c)));
+  if (typeof meta.confidence === 'number') {
+    const pct = Math.round(meta.confidence * 100);
+    const cls = meta.confidence < 0.6 ? 'badge diff' : 'badge';
+    tags.appendChild(el('span', { class: cls, title: 'Enrichment confidence' }, `conf ${pct}%`));
+  }
+  if (data.status) tags.appendChild(el('span', { class: `status-pill s-${data.status}` }, data.status));
+  right.appendChild(tags);
+
+  if (meta.summary) {
+    right.appendChild(el('div', { style: 'margin-top:8px; color:var(--muted)' }, meta.summary));
+  }
+
+  const closeBtn = el('button', {
+    class: 'btn-secondary',
+    title: 'Close',
+    style: 'padding:4px 8px; position:absolute; top:10px; right:10px'
+  }, '✕');
+  closeBtn.addEventListener('click', closeDrawer);
+  right.appendChild(closeBtn);
+  header.style.position = 'relative';
+
+  header.appendChild(right);
+  return header;
+}
+
+function buildEditorSection(meta, data) {
+  const section = el('div', { class: 'section' });
+  const enriched = data.enriched || {};
+
+  const row = el('div', { class: 'row' });
+  row.appendChild(field('Title', 'title', meta.title, 'text', enriched.title));
+  row.appendChild(field('Series', 'series', meta.series, 'text', enriched.series));
+  row.appendChild(field('Issue #', 'issueNumber', meta.issueNumber, 'text', enriched.issueNumber));
+  row.appendChild(field('Publisher', 'publisher', meta.publisher, 'text', enriched.publisher));
+  row.appendChild(field('Cover Date (YYYY-MM)', 'coverDate', meta.coverDate, 'text', enriched.coverDate));
+  row.appendChild(field('Characters (comma)', 'primaryCharacters',
+    (meta.primaryCharacters || []).join(','), 'text',
+    (enriched.primaryCharacters || []).join(',')));
+  row.appendChild(field('Variant Label', 'variantLabel',
+    (meta.variant && meta.variant.label) || '', 'text',
+    (enriched.variant && enriched.variant.label) || ''));
+  row.appendChild(field('Barcode', 'barcode', meta.barcode || '', 'text', enriched.barcode || ''));
+  section.appendChild(row);
+
+  section.appendChild(area('Notes/Tags (comma)', 'tags', (data.tags || []).join(',')));
+
+  const condRow = el('div', { class: 'row' });
+  condRow.appendChild(field('Condition (1-10)', 'condition',
+    (data.condition && data.condition.rating) ?? getSettings().defaultCondition, 'number'));
+  section.appendChild(condRow);
+
+  // Re-enrich hint
+  const hintWrap = el('div', { class: 'field' });
+  hintWrap.appendChild(el('div', { class: 'label' }, 'Re-enrich hint (optional)'));
+  const hintRow = el('div', { style: 'display:flex; gap:8px' });
+  const hint = el('input', { class: 'input', name: 'hint', type: 'text', placeholder: 'e.g. "Detective Comics, golden age"' });
+  const reBtn = el('button', { class: 'btn-secondary' }, 'Re-enrich');
+  reBtn.addEventListener('click', () => doReEnrich(currentId));
+  hintRow.append(hint, reBtn);
+  hintWrap.appendChild(hintRow);
+  section.appendChild(hintWrap);
+
+  // Action buttons
+  const buttons = el('div', { style: 'display:flex; gap:8px; margin-top:10px; flex-wrap:wrap' });
+  const saveBtn = el('button', {}, 'Save (S)');
+  const priceBtn = el('button', {}, 'Price (P)');
+  const listingBtn = el('button', {}, 'Listing (L)');
+  saveBtn.addEventListener('click', () => doSave(currentId, currentOnUpdated));
+  priceBtn.addEventListener('click', () => doPrice(currentId, currentOnUpdated));
+  listingBtn.addEventListener('click', () => doListing(currentId));
+  buttons.append(saveBtn, priceBtn, listingBtn);
+  section.appendChild(buttons);
+
+  // Listing pane (hidden until populated)
+  const pane = el('div', { class: 'listing-pane', id: 'listingPane' });
+  section.appendChild(pane);
+
+  return section;
+}
+
+function showListingPane(listing) {
+  const pane = document.getElementById('listingPane');
+  if (!pane) return;
+  pane.replaceChildren();
+  pane.classList.add('open');
+
+  const titleField = el('div', { class: 'field' });
+  titleField.appendChild(el('div', { class: 'label' }, 'Title'));
+  const titleIn = el('input', { class: 'input', name: 'lstTitle' });
+  titleIn.value = listing.title || '';
+  titleField.appendChild(titleIn);
+  pane.appendChild(titleField);
+
+  const bulletsField = el('div', { class: 'field' });
+  bulletsField.appendChild(el('div', { class: 'label' }, 'Bullets (one per line)'));
+  const bulletsIn = el('textarea', { class: 'input', name: 'lstBullets', rows: '5' });
+  bulletsIn.value = (listing.bullets || []).join('\n');
+  bulletsField.appendChild(bulletsIn);
+  pane.appendChild(bulletsField);
+
+  const tagsField = el('div', { class: 'field' });
+  tagsField.appendChild(el('div', { class: 'label' }, 'Hashtags (space-separated)'));
+  const tagsIn = el('input', { class: 'input', name: 'lstTags' });
+  tagsIn.value = (listing.hashtags || []).join(' ');
+  tagsField.appendChild(tagsIn);
+  pane.appendChild(tagsField);
+
+  const buttons = el('div', { style: 'display:flex; gap:8px; flex-wrap:wrap' });
+  const copyMd = el('button', {}, 'Copy Markdown');
+  const copyEbay = el('button', { class: 'btn-secondary' }, 'Copy eBay HTML');
+  const copyText = el('button', { class: 'btn-secondary' }, 'Copy Text');
+  copyMd.addEventListener('click', () => copyToClipboard(buildMarkdown()));
+  copyEbay.addEventListener('click', () => copyToClipboard(buildEbayHtml()));
+  copyText.addEventListener('click', () => copyToClipboard(buildText()));
+  buttons.append(copyMd, copyEbay, copyText);
+  pane.appendChild(buttons);
+
+  function readPane() {
+    return {
+      title: titleIn.value,
+      bullets: bulletsIn.value.split('\n').map(s => s.trim()).filter(Boolean),
+      hashtags: tagsIn.value.split(/\s+/).filter(Boolean)
+    };
+  }
+  function buildMarkdown() {
+    const d = readPane();
+    return `# ${d.title}\n\n${d.bullets.map(b => `- ${b}`).join('\n')}\n\n${d.hashtags.join(' ')}`;
+  }
+  function buildText() {
+    const d = readPane();
+    return `${d.title}\n- ${d.bullets.join('\n- ')}\n${d.hashtags.join(' ')}`;
+  }
+  function buildEbayHtml() {
+    const d = readPane();
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return `<h2>${esc(d.title)}</h2><ul>${d.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul><p>${d.hashtags.map(esc).join(' ')}</p>`;
+  }
+}
+
+async function copyToClipboard(text) {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable');
+    await navigator.clipboard.writeText(text);
+    toast('Copied');
+  } catch (e) {
+    // Fallback: temp textarea + execCommand for environments without clipboard permission
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:absolute; left:-9999px; top:-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      toast(ok ? 'Copied' : 'Copy failed — clipboard permission denied');
+    } catch {
+      toast(`Copy failed: ${e.message || 'permission denied'}`);
+    }
+  }
+}
+
+function buildPricingSection(pricing) {
+  const section = el('div', { class: 'section' });
+  section.appendChild(el('h3', {}, 'Pricing history'));
+
+  if (!pricing.length) {
+    section.appendChild(el('span', { class: 'muted' }, 'None'));
+    return section;
+  }
+
+  // Sparkline (suggested over time)
+  const points = pricing.map(p => Number(p.suggested)).filter(Number.isFinite);
+  if (points.length > 1) {
+    section.appendChild(buildSparkline(points));
+  }
+
+  const last = pricing[pricing.length - 1];
+  const summary = el('div', { style: 'margin:6px 0; font-size:13px' });
+  summary.appendChild(el('span', { class: 'badge' }, `Latest: $${last.suggested}`));
+  summary.appendChild(document.createTextNode(' '));
+  summary.appendChild(el('span', { class: 'muted' }, `low $${last.low} • high $${last.high}`));
+  section.appendChild(summary);
+
+  if (Array.isArray(last.factors) && last.factors.length) {
+    const factors = el('div', { class: 'tags', style: 'margin-top:6px' });
+    last.factors.forEach(f => factors.appendChild(el('span', { class: 'badge' }, f)));
+    section.appendChild(factors);
+  }
+
+  return section;
+}
+
+function buildSparkline(points) {
+  const w = 360, h = 60, pad = 4;
+  const min = Math.min(...points), max = Math.max(...points);
+  const range = max - min || 1;
+  const step = (w - pad * 2) / Math.max(1, points.length - 1);
+  const path = points.map((p, i) => {
+    const x = pad + i * step;
+    const y = h - pad - ((p - min) / range) * (h - pad * 2);
+    return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('class', 'sparkline');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+
+  // Use literal stroke color — CSS var() in SVG presentation attributes is not portable
+  const stroke = '#22d3ee';
+  const line = document.createElementNS(svgNS, 'path');
+  line.setAttribute('d', path);
+  line.setAttribute('fill', 'none');
+  line.setAttribute('stroke', stroke);
+  line.setAttribute('stroke-width', '2');
+  svg.appendChild(line);
+
+  const last = points[points.length - 1];
+  const lastX = pad + (points.length - 1) * step;
+  const lastY = h - pad - ((last - min) / range) * (h - pad * 2);
+  const dot = document.createElementNS(svgNS, 'circle');
+  dot.setAttribute('cx', lastX); dot.setAttribute('cy', lastY); dot.setAttribute('r', 3);
+  dot.setAttribute('fill', stroke);
+  svg.appendChild(dot);
+
+  return svg;
+}
+
+function buildAuditSection(audit) {
+  const section = el('div', { class: 'section' });
+  section.appendChild(el('h3', {}, 'Audit trail'));
+
+  const list = el('div', { style: 'max-height:180px; overflow:auto' });
+  const entries = audit.slice(-20);
+  if (!entries.length) {
+    list.appendChild(document.createTextNode('—'));
+  } else {
+    entries.forEach(a => {
+      const text = `${new Date(a.at).toLocaleString()} • ${a.field}`;
+      list.appendChild(el('span', { class: 'badge' }, text));
+      list.appendChild(document.createTextNode(' '));
+    });
+  }
+  section.appendChild(list);
+  return section;
+}
+
+function field(label, name, value = '', type = 'text', aiValue) {
+  const wrap = el('div', { class: 'field' });
+  const labelEl = el('div', { class: 'label' });
+  labelEl.appendChild(document.createTextNode(label));
+  if (aiValue !== undefined && aiValue !== null && String(aiValue) !== '') {
+    const same = String(aiValue) === String(value ?? '');
+    const badge = el('span', { class: 'badge ' + (same ? 'ai' : 'diff'), title: same ? 'Matches AI suggestion' : `AI suggested: ${aiValue}` }, same ? 'AI' : 'edited');
+    labelEl.appendChild(badge);
+  }
+  wrap.appendChild(labelEl);
+  const input = el('input', { class: 'input', name, type });
+  input.value = value == null ? '' : String(value);
+  wrap.appendChild(input);
+  return wrap;
+}
+
+function area(label, name, value = '') {
+  const wrap = el('div', { class: 'field' });
+  wrap.appendChild(el('div', { class: 'label' }, label));
+  const ta = el('textarea', { class: 'input', name, rows: '3' });
+  ta.value = value == null ? '' : String(value);
+  wrap.appendChild(ta);
+  return wrap;
+}
+
+function el(tag, attrs = {}, text) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null) continue;
+    if (k === 'style') node.setAttribute('style', String(v));
+    else node.setAttribute(k, String(v));
+  }
+  if (text != null) node.textContent = String(text);
+  return node;
+}
+
+function sectionWithText(text) {
+  return el('div', { class: 'section' }, text);
+}
+
+function collect() {
+  const get = n => {
+    const node = document.querySelector(`[name=${n}]`);
+    return node ? node.value : '';
+  };
+  const chars = get('primaryCharacters').split(',').map(s => s.trim()).filter(Boolean);
   const userEdits = {
     title: get('title'),
     series: get('series'),
@@ -95,7 +401,36 @@ function collect(){
     variant: { isVariant: !!get('variantLabel'), label: get('variantLabel') },
     barcode: get('barcode')
   };
-  const tags = get('tags').split(',').map(s=>s.trim()).filter(Boolean);
+  const tags = get('tags').split(',').map(s => s.trim()).filter(Boolean);
   const condition = { rating: Number(get('condition') || 7), notes: '' };
   return { userEdits, tags, condition };
+}
+
+function openLightbox(id) {
+  const img = document.createElement('img');
+  img.src = `/api/file/${id}/original`;
+  img.alt = 'cover';
+  let zoom = 1, rotate = 0;
+  const apply = () => { img.style.transform = `scale(${zoom}) rotate(${rotate}deg)`; };
+
+  const footer = document.createElement('div');
+  const zoomIn = document.createElement('button');
+  zoomIn.textContent = 'Zoom +';
+  zoomIn.addEventListener('click', () => { zoom = Math.min(4, zoom + 0.25); apply(); });
+  const zoomOut = document.createElement('button');
+  zoomOut.className = 'btn-secondary';
+  zoomOut.textContent = 'Zoom −';
+  zoomOut.addEventListener('click', () => { zoom = Math.max(0.25, zoom - 0.25); apply(); });
+  const rot = document.createElement('button');
+  rot.className = 'btn-secondary';
+  rot.textContent = 'Rotate';
+  rot.addEventListener('click', () => { rotate = (rotate + 90) % 360; apply(); });
+  const reset = document.createElement('button');
+  reset.className = 'btn-secondary';
+  reset.textContent = 'Reset';
+  reset.addEventListener('click', () => { zoom = 1; rotate = 0; apply(); });
+  footer.append(zoomIn, zoomOut, rot, reset);
+  footer.style.cssText = 'display:flex; gap:8px';
+
+  openModal({ body: img, footer, className: 'lightbox' });
 }

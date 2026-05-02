@@ -1,0 +1,147 @@
+import * as API from './api.js';
+import { toast } from './toasts.js';
+import { getSettings } from './settings.js';
+
+let barEl;
+let getIds = () => [];
+let onClear = () => {};
+let onChanged = () => {};
+
+export function initBulkBar({ getSelection, onClearSelection, onChange }) {
+  barEl = document.getElementById('bulkBar');
+  getIds = getSelection;
+  onClear = onClearSelection;
+  onChanged = onChange;
+}
+
+export function updateBulkBar(ids) {
+  if (!barEl) return;
+  if (!ids.length) {
+    barEl.hidden = true;
+    barEl.replaceChildren();
+    return;
+  }
+  barEl.hidden = false;
+  barEl.replaceChildren();
+
+  const count = document.createElement('span');
+  count.className = 'count';
+  count.textContent = `${ids.length} selected`;
+  barEl.appendChild(count);
+
+  const enrichBtn = mkBtn('Enrich', async () => bulkEnrich());
+  const priceBtn = mkBtn('Price', async () => bulkPrice());
+  const exportBtn = mkBtn('Export ZIP', async () => bulkExport(), 'btn-secondary');
+  const deleteBtn = mkBtn('Delete', async () => bulkDelete(), 'btn-danger');
+  const clearBtn = mkBtn('Clear', () => onClear(), 'btn-ghost');
+
+  const spacer = document.createElement('span');
+  spacer.className = 'spacer';
+
+  barEl.append(enrichBtn, priceBtn, exportBtn, deleteBtn, spacer, clearBtn);
+}
+
+function mkBtn(text, handler, cls = '') {
+  const b = document.createElement('button');
+  if (cls) b.className = cls;
+  b.textContent = text;
+  b.addEventListener('click', handler);
+  return b;
+}
+
+async function bulkEnrich() {
+  const ids = getIds();
+  if (!ids.length) return;
+
+  // Pre-check daily quota — warn if batch exceeds remaining
+  try {
+    const lim = await API.enrichLimit();
+    if (lim.ok && lim.data && Number.isFinite(lim.data.remaining)) {
+      if (lim.data.remaining <= 0) {
+        toast('Daily enrich limit reached — cannot run batch');
+        return;
+      }
+      if (ids.length > lim.data.remaining) {
+        const ok = confirm(
+          `Daily enrich quota: ${lim.data.remaining} remaining, ${ids.length} selected. ` +
+          `Continue and let the rest fail?`
+        );
+        if (!ok) return;
+      }
+    }
+  } catch {}
+
+  const t = toast(`Enriching 0/${ids.length}…`, { progress: true });
+  let done = 0, failed = 0;
+  for (const id of ids) {
+    try {
+      const r = await API.enrich(id, { hint: '' });
+      if (!r.ok) failed++;
+    } catch { failed++; }
+    done++;
+    t.update(done / ids.length);
+  }
+  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed)` : ''}`);
+  onChanged();
+}
+
+async function bulkPrice() {
+  const ids = getIds();
+  if (!ids.length) return;
+  const settings = getSettings();
+  const condition = { rating: settings.defaultCondition || 7, notes: '' };
+  const mode = settings.pricingMode;
+  const t = toast(`Pricing 0/${ids.length}…`, { progress: true });
+  let done = 0, failed = 0;
+  for (const id of ids) {
+    try {
+      const r = await API.price(id, { condition, mode });
+      if (!r.ok) failed++;
+    } catch { failed++; }
+    done++;
+    t.update(done / ids.length);
+  }
+  t.done(`Priced ${done - failed}/${ids.length}${failed ? ` (${failed} failed)` : ''}`);
+  onChanged();
+}
+
+async function bulkExport() {
+  const ids = getIds();
+  if (!ids.length) return;
+  const t = toast('Building zip…', { progress: true });
+  const r = await API.exportSelected(ids);
+  t.done(r.ok ? 'Export started' : 'Export failed');
+}
+
+async function bulkDelete() {
+  const ids = getIds();
+  if (!ids.length) return;
+  const r = await API.bulkDelete(ids);
+  if (!r.ok) return toast('Bulk delete failed');
+
+  // TTL scales with batch size: 8s minimum, +1s per 25 items, capped at 60s
+  const ttl = Math.min(60_000, 8_000 + Math.floor(ids.length / 25) * 1_000);
+
+  toast(`Deleted ${ids.length}`, {
+    ttl,
+    action: {
+      label: 'Undo',
+      handler: async () => {
+        const t = toast(`Restoring 0/${ids.length}…`, { progress: true });
+        let done = 0, failed = 0;
+        for (const id of ids) {
+          try {
+            const rr = await API.restore(id);
+            if (!rr.ok) failed++;
+          } catch { failed++; }
+          done++;
+          t.update(done / ids.length);
+        }
+        t.done(`Restored ${done - failed}/${ids.length}${failed ? ` (${failed} failed)` : ''}`);
+        onChanged();
+      }
+    }
+  });
+  onClear();
+  onChanged();
+}

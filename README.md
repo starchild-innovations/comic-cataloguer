@@ -61,3 +61,10 @@ npm test
 - Data stays local; only calls out to OpenAI for enrichment/pricing/listings.
 - Uploads sanitized by MIME & size limits.
 - Wipe traces by deleting `data/daily_limits.json` and any logs.
+
+## Known Limitations
+- **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
+- **Comps fetcher is a stub.** `server/lib/fetchers.js::fetchCompsFromWeb` returns no rows unless you wire in a marketplace SDK and set `ALLOW_EXTERNAL_FETCH=true`. The comps routes and storage are otherwise functional.
+- **CSS `color-mix()` requires Chromium ≥111.** Electron 30+ is fine; downgrade Electron at your own risk.
+- **Helmet's default CSP allows inline `style="..."` attributes** but blocks inline `<style>` blocks. Put new CSS in `renderer/index.css`.
+- **Mongo `$text` search parses operators** — `-foo` excludes "foo", `"phrase"` matches a literal phrase. Document this if you expose the search box to less technical users.

@@ -1,6 +1,8 @@
 
 # Comic Cataloguer
 
+Published by [Starchild Innovations](https://starchildinnovations.com).
+
 Electron desktop app to import comic cover photos, auto-extract details with OpenAI, estimate selling price, and manage your collection locally.
 
 ## Quick Start

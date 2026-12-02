@@ -58,7 +58,7 @@ async function bulkEnrich() {
     const lim = await API.enrichLimit();
     if (lim.ok && lim.data && Number.isFinite(lim.data.remaining)) {
       if (lim.data.remaining <= 0) {
-        toast('Daily enrich limit reached, so the batch did not run. The limit resets tomorrow (DAILY_ENRICH_LIMIT in .env).', { sticky: true });
+        toast('Daily enrich limit reached, so the batch did not run. The limit resets at midnight UTC (DAILY_ENRICH_LIMIT in .env).', { sticky: true });
         return;
       }
       if (ids.length > lim.data.remaining) {

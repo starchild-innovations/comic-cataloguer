@@ -27,7 +27,10 @@ export function toast(msg, opts = {}) {
     btn.textContent = opts.action.label || 'Undo';
     btn.addEventListener('click', () => {
       actionResolved = true;
-      try { opts.action.handler(); } catch {}
+      // An async handler that fails (no connection, server error) says so.
+      Promise.resolve()
+        .then(() => opts.action.handler())
+        .catch((err) => toast(`That did not work: ${(err && err.message) || 'no response from the app'}`, { sticky: true }));
       el.remove();
     });
     el.appendChild(btn);

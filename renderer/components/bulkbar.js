@@ -58,7 +58,7 @@ async function bulkEnrich() {
     const lim = await API.enrichLimit();
     if (lim.ok && lim.data && Number.isFinite(lim.data.remaining)) {
       if (lim.data.remaining <= 0) {
-        toast('Daily enrich limit reached — cannot run batch');
+        toast('Daily enrich limit reached, so the batch did not run. The limit resets tomorrow (DAILY_ENRICH_LIMIT in .env).', { sticky: true });
         return;
       }
       if (ids.length > lim.data.remaining) {
@@ -128,16 +128,16 @@ async function bulkDelete() {
       label: 'Undo',
       handler: async () => {
         const t = toast(`Restoring 0/${ids.length}…`, { progress: true });
-        let done = 0, failed = 0;
+        let done = 0, failed = 0, firstError = '';
         for (const id of ids) {
           try {
             const rr = await API.restore(id);
-            if (!rr.ok) failed++;
-          } catch { failed++; }
+            if (!rr.ok) { failed++; firstError = firstError || rr.error; }
+          } catch (e) { failed++; firstError = firstError || (e && e.message); }
           done++;
           t.update(done / ids.length);
         }
-        t.done(`Restored ${done - failed}/${ids.length}${failed ? ` (${failed} failed)` : ''}`);
+        t.done(`Restored ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
         onChanged();
       }
     }

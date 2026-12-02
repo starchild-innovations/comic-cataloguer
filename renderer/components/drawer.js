@@ -252,9 +252,10 @@ async function copyToClipboard(text) {
       ta.select();
       const ok = document.execCommand('copy');
       ta.remove();
-      toast(ok ? 'Copied' : 'Copy failed — clipboard permission denied');
+      if (ok) toast('Copied');
+      else toast('Copy failed: the clipboard is not available. Select the text and copy it by hand.', { sticky: true });
     } catch {
-      toast(`Copy failed: ${e.message || 'permission denied'}`);
+      toast(`Copy failed: ${e.message || 'permission denied'}`, { sticky: true });
     }
   }
 }

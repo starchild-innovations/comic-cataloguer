@@ -96,6 +96,7 @@ async function softDelete(id) {
       handler: async () => {
         const rr = await API.restore(id);
         if (rr.ok) { toast('Restored'); await load(); }
+        else toast(rr.error || 'Could not restore that comic.', { sticky: true });
       }
     }
   });

@@ -54,7 +54,7 @@ npm run dist
 
 ## Notes
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
-- OCR is optional; turn it on in Settings or with `ENABLE_OCR`.
+- OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
 - OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
 - Export selected items as a zip with JSON data and images.
 

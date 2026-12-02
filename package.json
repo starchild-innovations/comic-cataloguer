@@ -6,6 +6,9 @@
   "author": "Starchild Innovations LLC",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "cross-env PORT=4310 concurrently \"nodemon --watch server --exec node server/index.js\" \"wait-on tcp:4310 && electron .\"",
     "start": "cross-env PORT=4310 electron .",

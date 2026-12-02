@@ -21,7 +21,6 @@
   "dependencies": {
     "archiver": "^7.0.1",
     "concurrently": "^9.0.1",
-    "cors": "^2.8.5",
     "dayjs": "^1.11.13",
     "dotenv": "^16.4.5",
     "exifr": "^7.1.3",

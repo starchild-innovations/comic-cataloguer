@@ -45,8 +45,9 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 | `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. |
 | `PRICE_HEURISTIC` | no | `balanced` | `conservative`, `balanced` or `aggressive` price adjustment. |
 | `ENABLE_OCR` | no | `false` | Set to `true` to read cover text on your computer before calling OpenAI. |
+| `ALLOWED_HOSTS` | no | none | Extra host names the local server answers to. By default it answers only `localhost`, `127.0.0.1` and `[::1]`, and refuses uploads and changes sent from other sites. |
 | `IMAGE_DIR` | no | `./data/images` | Where imported photos and their resized copies are kept. |
-| `DEBUG_OPENAI` | no | `1` | Set to `0` to stop logging OpenAI calls to the console. |
+| `DEBUG_OPENAI` | no | `0` | Set to `1` to log OpenAI calls to the console. |
 | `ALLOW_EXTERNAL_FETCH` | no | `false` | Reserved for a market-prices fetcher; the current one is a stub. |
 
 ## Notes

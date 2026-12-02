@@ -5,7 +5,7 @@ import 'dotenv/config';
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 // Toggle verbose logs
-const DEBUG = String(process.env.DEBUG_OPENAI || '1') === '1';
+const DEBUG = String(process.env.DEBUG_OPENAI || '0') === '1';
 const log = (...a) => { if (DEBUG) console.log('[OPENAI]', ...a); };
 
 function trim(s, n = 1200) {

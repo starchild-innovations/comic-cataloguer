@@ -19,6 +19,7 @@ import compsRoutes from './routes/comps.js';
 import statsRoutes from './routes/stats.js';
 import limitsRoutes from './routes/limits.js';
 import errorMiddleware from './middleware/error.js';
+import { createLocalGuard } from './middleware/localGuard.js';
 import filesRoutes from './routes/files.js';
 
 
@@ -38,6 +39,9 @@ export async function spawnServer(){
 
   // Security & JSON
   app.use(helmet());
+  // Right host only (DNS rebinding), and no uploads or changes from other sites.
+  const allowedHosts = (process.env.ALLOWED_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean);
+  app.use(createLocalGuard({ allowedHosts }));
   app.use(express.json({ limit: '10mb' }));
   // No CORS and no form-encoded bodies: the app's own page is same-origin, and
   // other sites or local tools should not be able to read or post to the API.

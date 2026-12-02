@@ -110,14 +110,14 @@ async function bulkExport() {
   if (!ids.length) return;
   const t = toast('Building zip…', { progress: true });
   const r = await API.exportSelected(ids);
-  t.done(r.ok ? 'Export started' : 'Export failed');
+  t.done(r.ok ? 'Export started' : (r.error || 'Export failed'), { sticky: !r.ok });
 }
 
 async function bulkDelete() {
   const ids = getIds();
   if (!ids.length) return;
   const r = await API.bulkDelete(ids);
-  if (!r.ok) return toast('Bulk delete failed');
+  if (!r.ok) return toast(r.error || 'Bulk delete failed', { sticky: true });
 
   // TTL scales with batch size: 8s minimum, +1s per 25 items, capped at 60s
   const ttl = Math.min(60_000, 8_000 + Math.floor(ids.length / 25) * 1_000);

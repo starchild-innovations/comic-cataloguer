@@ -46,7 +46,7 @@ async function load({ append = false } = {}) {
     state.hasMore = res.data.length === Number(params.limit);
     render();
   } else {
-    toast('Failed to load');
+    toast('Could not load your collection. Check that the app is still running, then try again.', { sticky: true });
   }
   state.loading = false;
 }
@@ -88,7 +88,7 @@ async function onAction(action, id) {
 
 async function softDelete(id) {
   const r = await API.remove(id);
-  if (!r.ok) return toast('Delete failed');
+  if (!r.ok) return toast(r.error || 'Delete failed', { sticky: true });
   toast('Deleted', {
     ttl: 8000,
     action: {

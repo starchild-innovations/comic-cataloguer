@@ -48,7 +48,8 @@ function listingCurrent() { if (currentId && currentReady) doListing(currentId);
 async function doSave(id, onUpdated) {
   const payload = collect();
   const res = await API.updateComic(id, payload);
-  toast(res.ok ? 'Saved' : 'Save failed');
+  if (res.ok) toast('Saved');
+  else toast(res.error || 'Save failed', { sticky: true });
   onUpdated && onUpdated();
 }
 

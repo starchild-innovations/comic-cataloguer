@@ -81,7 +81,7 @@ async function bulkEnrich() {
     done++;
     t.update(done / ids.length);
   }
-  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`);
+  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
   onChanged();
 }
 
@@ -101,7 +101,7 @@ async function bulkPrice() {
     done++;
     t.update(done / ids.length);
   }
-  t.done(`Priced ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`);
+  t.done(`Priced ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
   onChanged();
 }
 

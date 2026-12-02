@@ -71,14 +71,14 @@ async function onAction(action, id) {
   if (action === 'enrich') {
     const t = toast('Enriching…', { progress: true });
     const res = await API.enrich(id, { hint: '' });
-    t.done(res.ok ? 'Enriched' : (res.error || 'Failed'));
+    t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
     await load();
   }
   if (action === 'price') {
     const t = toast('Pricing…', { progress: true });
     const settings = getSettings();
     const res = await API.price(id, { condition: { rating: settings.defaultCondition || 7, notes: '' }, mode: settings.pricingMode });
-    t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'));
+    t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
     await load();
   }
   if (action === 'delete') {

@@ -113,7 +113,7 @@ async function importFiles(files, onDone, inputEl) {
   const res = await API.uploadFiles(list, frac => t.update(frac));
 
   if (!res.ok) {
-    t.done(res.error || 'Import failed');
+    t.done(res.error || 'Import failed', { sticky: true });
     if (inputEl) inputEl.value = '';
     return;
   }
@@ -151,6 +151,6 @@ async function autoEnrichBatch(ids, onDone) {
     t.update(done / ids.length);
   }
   // Say why ("OpenAI rejected the API key..."), not only how many failed.
-  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`);
+  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
   onDone && onDone();
 }

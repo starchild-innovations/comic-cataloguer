@@ -33,8 +33,22 @@ export function toast(msg, opts = {}) {
     el.appendChild(btn);
   }
 
+  // A failure stays until it is closed, so there is time to read why.
+  function makeSticky() {
+    if (el.querySelector('.toast-close')) return;
+    el.classList.add('toast-error');
+    el.setAttribute('role', 'alert');
+    const close = document.createElement('button');
+    close.className = 'toast-close';
+    close.textContent = 'Close';
+    close.addEventListener('click', () => el.remove());
+    el.appendChild(close);
+  }
+
   let timer;
-  if (opts.progress) {
+  if (opts.sticky) {
+    makeSticky();
+  } else if (opts.progress) {
     let v = 0;
     timer = setInterval(() => { v = Math.min(95, v + 3); progressInner.style.width = v + '%'; }, 120);
   } else {
@@ -45,14 +59,17 @@ export function toast(msg, opts = {}) {
   wrap.appendChild(el);
 
   return {
-    done: (m) => {
+    // done(message, { sticky: true }) keeps a failure on screen until closed.
+    done: (m, doneOpts = {}) => {
       if (opts.progress) {
         clearInterval(timer);
         progressInner.style.width = '100%';
         text.textContent = m;
-        setTimeout(() => el.remove(), 1200);
+        if (doneOpts.sticky) makeSticky();
+        else setTimeout(() => el.remove(), 1200);
       } else {
         text.textContent = m;
+        if (doneOpts.sticky) { clearTimeout(timer); makeSticky(); }
       }
     },
     update: (frac) => {

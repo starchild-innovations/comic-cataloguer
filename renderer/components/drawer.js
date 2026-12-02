@@ -58,14 +58,14 @@ async function doPrice(id, onUpdated) {
   const t = toast('Pricing…', { progress: true });
   const settings = getSettings();
   const res = await API.price(id, { condition: { rating, notes: '' }, mode: settings.pricingMode });
-  t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'));
+  t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
   onUpdated && onUpdated();
   if (res.ok && currentId === id) initDrawer(id, onUpdated);
 }
 
 async function doListing(id) {
   const r = await API.listing(id);
-  if (!r.ok) return toast(r.error || 'Listing failed');
+  if (!r.ok) return toast(r.error || 'Listing failed', { sticky: true });
   showListingPane(r.data);
 }
 
@@ -74,7 +74,7 @@ async function doReEnrich(id) {
   const hint = hintEl ? hintEl.value.trim() : '';
   const t = toast('Enriching…', { progress: true });
   const res = await API.enrich(id, { hint });
-  t.done(res.ok ? 'Enriched' : (res.error || 'Failed'));
+  t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
   if (currentOnUpdated) currentOnUpdated();
   if (res.ok && currentId === id) initDrawer(id, currentOnUpdated);
 }

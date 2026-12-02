@@ -24,7 +24,7 @@ router.post('/enrich/:id', async (req, res, next) => {
     const enriched = await visionEnrich({ displayPath: doc.files.displayPath, ocrText, userHint: hint });
     console.log('[ENRICH] parsed result:', enriched);
 
-    if (!enriched) return res.status(502).json({ ok: false, error: 'OpenAI enrichment failed' });
+    if (!enriched) return res.status(502).json({ ok: false, error: 'Reading the cover failed: the model returned nothing usable. Try again.' });
 
     doc.rawOcrText = ocrText || null;
     doc.enriched = enriched;

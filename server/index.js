@@ -2,7 +2,6 @@
 // Load .env before any imported module reads process.env.
 import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,8 +39,8 @@ export async function spawnServer(){
   // Security & JSON
   app.use(helmet());
   app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true }));
-  app.use(cors({ origin: [/^http:\/\/localhost(:\d+)?$/], credentials: false }));
+  // No CORS and no form-encoded bodies: the app's own page is same-origin, and
+  // other sites or local tools should not be able to read or post to the API.
   app.use('/api', filesRoutes);
 
   if (!MONGODB_URI) throw new Error('MONGODB_URI is not set');

@@ -10,7 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "cross-env PORT=4310 concurrently \"nodemon --watch server --exec node server/index.js\" \"wait-on tcp:4310 && electron .\"",
+    "dev": "cross-env PORT=4310 EXTERNAL_SERVER=1 concurrently \"nodemon --watch server --exec node server/index.js\" \"wait-on tcp:4310 && electron .\"",
     "start": "cross-env PORT=4310 electron .",
     "build": "echo 'No bundler needed for vanilla JS'",
     "test": "node --test tests/*.test.js",
@@ -53,7 +53,7 @@
       ".env.example"
     ],
     "mac": {
-      "category": "public.app-category.developer-tools"
+      "category": "public.app-category.lifestyle"
     },
     "win": {
       "target": [

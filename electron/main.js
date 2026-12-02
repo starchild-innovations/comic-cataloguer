@@ -1,4 +1,6 @@
 
+// Load .env before the server modules read process.env.
+import 'dotenv/config';
 import path from 'node:path';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +31,8 @@ function createWindow(serverPort){
 }
 
 app.whenReady().then(async () => {
-  const server = await spawnServer();
+  // npm run dev runs the server separately (under nodemon) and sets EXTERNAL_SERVER=1.
+  if (process.env.EXTERNAL_SERVER !== '1') await spawnServer();
   createWindow(getPort());
 
   app.on('activate', () => {

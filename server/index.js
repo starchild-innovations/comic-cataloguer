@@ -1,4 +1,6 @@
 
+// Load .env before any imported module reads process.env.
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';

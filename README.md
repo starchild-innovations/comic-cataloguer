@@ -76,6 +76,10 @@ npm test
 - If you turn on OCR, it runs on your computer, but the first time it downloads its English language data from the jsDelivr CDN.
 - Uploads are checked by file type and size. To clear the daily usage counter, delete `data/daily_limits.json`.
 
+## Troubleshooting
+- **"Can't reach MongoDB" when the app starts:** MongoDB is not running, or `MONGODB_URI` in `.env` points somewhere else. Start MongoDB (for example `mongod`, or the MongoDB service on Windows), then open the app again.
+- **"MONGODB_URI is not set":** copy `.env.example` to `.env`.
+
 ## Known Limitations
 - **No installers yet.** `npm run dist` is not ready to use: a packaged app ships without a `.env` and has no screen for `MONGODB_URI` or the OpenAI key, so it stops at startup. Run from source as above.
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.

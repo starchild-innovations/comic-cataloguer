@@ -2,7 +2,7 @@
 // Load .env before the server modules read process.env.
 import 'dotenv/config';
 import path from 'node:path';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { spawnServer, getPort } from '../server/index.js';
 import dotenv from 'dotenv';
@@ -40,9 +40,16 @@ async function waitForServer(port, timeoutMs = 60000){
 }
 
 app.whenReady().then(async () => {
-  // npm run dev runs the server separately (under nodemon) and sets EXTERNAL_SERVER=1.
-  if (process.env.EXTERNAL_SERVER !== '1') await spawnServer();
-  else await waitForServer(getPort());
+  try {
+    // npm run dev runs the server separately (under nodemon) and sets EXTERNAL_SERVER=1.
+    if (process.env.EXTERNAL_SERVER !== '1') await spawnServer();
+    else await waitForServer(getPort());
+  } catch (err) {
+    // Say what is wrong instead of hanging with no window (most often: MongoDB is not running).
+    dialog.showErrorBox('Comic Cataloguer could not start', String((err && err.message) || err));
+    app.quit();
+    return;
+  }
   createWindow(getPort());
 
   app.on('activate', () => {

@@ -47,13 +47,17 @@ export async function spawnServer(){
   // other sites or local tools should not be able to read or post to the API.
   app.use('/api', filesRoutes);
 
-  if (!MONGODB_URI) throw new Error('MONGODB_URI is not set');
+  if (!MONGODB_URI) throw new Error('MONGODB_URI is not set. Copy .env.example to .env first.');
   try {
-    await mongoose.connect(MONGODB_URI);
+    // Fail in seconds, not the driver's default 30, when MongoDB is not running.
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     logger.info('Connected to MongoDB');
   } catch (err) {
     logger.error({ err }, 'MongoDB connection failed');
-    throw err;
+    const shown = String(MONGODB_URI).replace(/\/\/[^@/]+@/, '//'); // hide any password
+    const friendly = new Error(`Can't reach MongoDB at ${shown}. Start MongoDB (or check MONGODB_URI in .env), then try again.`);
+    friendly.cause = err;
+    throw friendly;
   }
 
   // Static renderer

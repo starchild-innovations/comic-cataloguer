@@ -79,14 +79,15 @@ npm test
 ## Troubleshooting
 - **"Can't reach MongoDB" when the app starts:** MongoDB is not running, or `MONGODB_URI` in `.env` points somewhere else. Start MongoDB (for example `mongod`, or the MongoDB service on Windows), then open the app again.
 - **"MONGODB_URI is not set":** copy `.env.example` to `.env`.
+- **"Port 4310 is already in use":** Comic Cataloguer is probably open already. Close it, or set another `PORT` in `.env`.
+- **`npm run dev` shows "No server on port 4310":** read the server message above it in the terminal; it says what is wrong (most often MongoDB is not running).
 
 ## Known Limitations
 - **No installers yet.** `npm run dist` is not ready to use: a packaged app ships without a `.env` and has no screen for `MONGODB_URI` or the OpenAI key, so it stops at startup. Run from source as above.
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
 - **Comps fetcher is a stub.** `server/lib/fetchers.js::fetchCompsFromWeb` returns no rows unless you wire in a marketplace SDK and set `ALLOW_EXTERNAL_FETCH=true`. The comps routes and storage are otherwise functional.
 - **CSS `color-mix()` requires Chromium ≥111.** Electron 30+ is fine; downgrade Electron at your own risk.
-- **Helmet's default CSP allows inline `style="..."` attributes** but blocks inline `<style>` blocks. Put new CSS in `renderer/index.css`.
-- **Mongo `$text` search parses operators** — `-foo` excludes "foo", `"phrase"` matches a literal phrase. Document this if you expose the search box to less technical users.
+- **Search understands a few operators.** `-foo` leaves out results containing "foo", and `"exact phrase"` matches that phrase only.
 
 ## Security
 Please report security problems privately, as described in the [security policy](https://github.com/starchild-innovations/.github/blob/main/SECURITY.md), not in a public issue.

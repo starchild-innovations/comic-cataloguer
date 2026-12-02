@@ -81,17 +81,27 @@ export async function spawnServer(){
   // Errors
   app.use(errorMiddleware);
 
-  await new Promise(resolve => {
+  await new Promise((resolve, reject) => {
     // Only this computer: the app has no login.
     serverRef = app.listen(PORT, '127.0.0.1', () => {
       logger.info({ PORT }, 'Server listening');
       resolve();
+    });
+    serverRef.on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE') {
+        reject(new Error(`Port ${PORT} is already in use. Comic Cataloguer may already be running: close it, or set PORT in .env.`));
+      } else {
+        reject(err);
+      }
     });
   });
   return serverRef;
 }
 
 if (process.argv[1] && process.argv[1].endsWith('index.js')) {
-  // Allow standalone run for dev
-  spawnServer();
+  // Allow standalone run for dev: print the reason and exit instead of a stack trace.
+  spawnServer().catch((err) => {
+    console.error(`Comic Cataloguer server could not start: ${(err && err.message) || err}`);
+    process.exit(1);
+  });
 }

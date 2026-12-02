@@ -31,12 +31,12 @@ function createWindow(serverPort){
 }
 
 // In dev, wait for the nodemon-run server on the configured port.
-async function waitForServer(port, timeoutMs = 60000){
+async function waitForServer(port, timeoutMs = 20000){
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try { await fetch(`http://127.0.0.1:${port}/`); return; } catch { await new Promise(r => setTimeout(r, 500)); }
   }
-  throw new Error(`No server on port ${port} after ${timeoutMs / 1000}s. Is MongoDB running?`);
+  throw new Error(`No server on port ${port} after ${timeoutMs / 1000}s. See the server message in the terminal; most often MongoDB is not running.`);
 }
 
 app.whenReady().then(async () => {

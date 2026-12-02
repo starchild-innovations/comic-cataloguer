@@ -8,25 +8,22 @@ Electron desktop app to import comic cover photos, auto-extract details with Ope
 ## Quick Start
 
 1. **Install prerequisites**
-   - Node 18+
-   - MongoDB running locally
+   - Node.js 22 or later
+   - MongoDB running locally (the default address is `mongodb://127.0.0.1:27017`)
+   - An OpenAI API key
 
-2. **Clone & install**
+2. **Clone and install**
 ```bash
 npm install
 ```
 
-3. **Configure env**
-Copy `.env.example` to `.env` and fill in your keys.
+3. **Configure**
+Copy `.env.example` to `.env`, then set `OPENAI_API_KEY`. The other values work as they are for a local MongoDB.
 
-4. **Run in dev**
+4. **Run**
 ```bash
-# Option A: start server then Electron
-node server/index.js &
-electron .
-
-# Option B: combined script (requires wait-on installed globally or use npm script)
-npm run start
+npm start      # opens the app; it starts its own local server
+npm run dev    # the same, reloading the server when you change its code
 ```
 
 5. **Seed demo data (optional)**
@@ -34,14 +31,30 @@ npm run start
 npm run seed
 ```
 
-6. **Package installers**
+6. **Package installers (optional)**
 ```bash
 npm run dist
 ```
 
+## Configuration
+
+| Variable | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `MONGODB_URI` | yes | none | Where your collection is stored, for example `mongodb://127.0.0.1:27017/comics`. |
+| `OPENAI_API_KEY` | yes | none | Used to read covers, estimate prices and write listings. |
+| `PORT` | no | `4310` | Port for the local server the app talks to. |
+| `OPENAI_MODEL_VISION` | no | `gpt-4o` | Model that reads cover photos. |
+| `OPENAI_MODEL_TEXT` | no | `gpt-4o-mini` | Model that estimates prices and writes listings. |
+| `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. |
+| `PRICE_HEURISTIC` | no | `balanced` | `conservative`, `balanced` or `aggressive` price adjustment. |
+| `ENABLE_OCR` | no | `false` | Set to `true` to read cover text on your computer before calling OpenAI. |
+| `IMAGE_DIR` | no | `./data/images` | Where imported photos and their resized copies are kept. |
+| `DEBUG_OPENAI` | no | `1` | Set to `0` to stop logging OpenAI calls to the console. |
+| `ALLOW_EXTERNAL_FETCH` | no | `false` | Reserved for a market-prices fetcher; the current one is a stub. |
+
 ## Notes
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
-- OCR is optional; toggle via Settings (or `.env` `ENABLE_OCR`).
+- OCR is optional; turn it on in Settings or with `ENABLE_OCR`.
 - OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
 - Export selected items as a zip with JSON data and images.
 
@@ -59,10 +72,11 @@ All endpoints return `{ ok, data, error }`. See `server/routes/*`.
 npm test
 ```
 
-## Security & Privacy
-- Data stays local; only calls out to OpenAI for enrichment/pricing/listings.
-- Uploads sanitized by MIME & size limits.
-- Wipe traces by deleting `data/daily_limits.json` and any logs.
+## Data and AI services
+- The cover photos you import are sent to OpenAI to read their details. Those details are then sent to OpenAI to estimate prices and draft sale listings.
+- Your collection stays on your computer: in your MongoDB database and in `data/`.
+- If you turn on OCR, it runs on your computer, but the first time it downloads its English language data from the jsDelivr CDN.
+- Uploads are checked by file type and size. To clear the daily usage counter, delete `data/daily_limits.json`.
 
 ## Known Limitations
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
@@ -70,3 +84,12 @@ npm test
 - **CSS `color-mix()` requires Chromium ≥111.** Electron 30+ is fine; downgrade Electron at your own risk.
 - **Helmet's default CSP allows inline `style="..."` attributes** but blocks inline `<style>` blocks. Put new CSS in `renderer/index.css`.
 - **Mongo `$text` search parses operators** — `-foo` excludes "foo", `"phrase"` matches a literal phrase. Document this if you expose the search box to less technical users.
+
+## Security
+Please report security problems privately, as described in the [security policy](https://github.com/starchild-innovations/.github/blob/main/SECURITY.md), not in a public issue.
+
+## Contributing
+Issues and pull requests are welcome. See the [contributing guide](https://github.com/starchild-innovations/.github/blob/main/CONTRIBUTING.md).
+
+## License
+MIT. Copyright (c) 2026 Starchild Innovations LLC. See [LICENSE](LICENSE).

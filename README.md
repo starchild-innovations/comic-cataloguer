@@ -14,6 +14,8 @@ Electron desktop app to import comic cover photos, auto-extract details with Ope
 
 2. **Clone and install**
 ```bash
+git clone https://github.com/starchild-innovations/comic-cataloguer.git
+cd comic-cataloguer
 npm install
 ```
 
@@ -29,11 +31,6 @@ npm run dev    # the same, reloading the server when you change its code
 5. **Seed demo data (optional)**
 ```bash
 npm run seed   # adds 10 made-up comics with placeholder covers
-```
-
-6. **Package installers (optional)**
-```bash
-npm run dist
 ```
 
 ## Configuration
@@ -79,6 +76,7 @@ npm test
 - Uploads are checked by file type and size. To clear the daily usage counter, delete `data/daily_limits.json`.
 
 ## Known Limitations
+- **No installers yet.** `npm run dist` is not ready to use: a packaged app ships without a `.env` and has no screen for `MONGODB_URI` or the OpenAI key, so it stops at startup. Run from source as above.
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
 - **Comps fetcher is a stub.** `server/lib/fetchers.js::fetchCompsFromWeb` returns no rows unless you wire in a marketplace SDK and set `ALLOW_EXTERNAL_FETCH=true`. The comps routes and storage are otherwise functional.
 - **CSS `color-mix()` requires Chromium ≥111.** Electron 30+ is fine; downgrade Electron at your own risk.

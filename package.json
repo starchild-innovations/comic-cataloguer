@@ -43,24 +43,14 @@
     "wait-on": "^7.2.0"
   },
   "build": {
-    "appId": "com.yourdomain.comiccataloguer",
+    "appId": "com.starchildinnovations.comiccataloguer",
     "productName": "Comic Cataloguer",
     "files": [
       "electron/**/*",
       "server/**/*",
       "renderer/**/*",
-      "data/**/*",
       "package.json",
       ".env.example"
-    ],
-    "extraResources": [
-      {
-        "from": "data/",
-        "to": "data/",
-        "filter": [
-          "**/*"
-        ]
-      }
     ],
     "mac": {
       "category": "public.app-category.developer-tools"
@@ -69,7 +59,7 @@
       "target": [
         "nsis"
       ],
-      "publisherName": "Your Name"
+      "publisherName": "Starchild Innovations LLC"
     },
     "linux": {
       "target": [

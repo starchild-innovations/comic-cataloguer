@@ -1,3 +1,5 @@
 
 .env
 node_modules
+# local library: cover photos, uploads and counters stay on your computer
+data/

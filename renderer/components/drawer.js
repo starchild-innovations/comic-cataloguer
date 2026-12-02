@@ -58,14 +58,14 @@ async function doPrice(id, onUpdated) {
   const t = toast('Pricing…', { progress: true });
   const settings = getSettings();
   const res = await API.price(id, { condition: { rating, notes: '' }, mode: settings.pricingMode });
-  t.done(res.ok ? 'Priced' : 'Pricing failed');
+  t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'));
   onUpdated && onUpdated();
   if (res.ok && currentId === id) initDrawer(id, onUpdated);
 }
 
 async function doListing(id) {
   const r = await API.listing(id);
-  if (!r.ok) return toast('Listing failed');
+  if (!r.ok) return toast(r.error || 'Listing failed');
   showListingPane(r.data);
 }
 

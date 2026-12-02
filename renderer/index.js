@@ -78,7 +78,7 @@ async function onAction(action, id) {
     const t = toast('Pricing…', { progress: true });
     const settings = getSettings();
     const res = await API.price(id, { condition: { rating: settings.defaultCondition || 7, notes: '' }, mode: settings.pricingMode });
-    t.done(res.ok ? 'Priced' : 'Failed');
+    t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'));
     await load();
   }
   if (action === 'delete') {

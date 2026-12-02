@@ -75,7 +75,8 @@ export async function spawnServer(){
   app.use(errorMiddleware);
 
   await new Promise(resolve => {
-    serverRef = app.listen(PORT, () => {
+    // Only this computer: the app has no login.
+    serverRef = app.listen(PORT, '127.0.0.1', () => {
       logger.info({ PORT }, 'Server listening');
       resolve();
     });

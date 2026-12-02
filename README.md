@@ -28,7 +28,7 @@ npm run dev    # the same, reloading the server when you change its code
 
 5. **Seed demo data (optional)**
 ```bash
-npm run seed
+npm run seed   # adds 10 made-up comics with placeholder covers
 ```
 
 6. **Package installers (optional)**

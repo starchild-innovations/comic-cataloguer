@@ -41,7 +41,7 @@ function extractJSONBlock(text) {
 }
 
 /** Normalize LLM price payload into the shape we expect */
-function normalizePriceJSON(obj) {
+export function normalizePriceJSON(obj) {
   if (!obj || typeof obj !== 'object') return null;
 
   // factors: ensure array of strings
@@ -67,8 +67,12 @@ function normalizePriceJSON(obj) {
     if (obj[k] != null) obj[k] = Number(obj[k]);
   });
 
-  // sanity defaults
-  if (!isFinite(obj.suggested)) obj.suggested = 12;
+  // No price at all means no estimate: never invent one.
+  if (!isFinite(obj.suggested)) {
+    if (isFinite(obj.low) && isFinite(obj.high)) obj.suggested = Math.round((obj.low + obj.high) / 2);
+    else if (isFinite(obj.mid)) obj.suggested = obj.mid;
+    else return null;
+  }
   if (!isFinite(obj.low)) obj.low = Math.round(obj.suggested * 0.8);
   if (!isFinite(obj.high)) obj.high = Math.round(obj.suggested * 1.25);
   if (!isFinite(obj.mid)) obj.mid = Math.round((obj.low + obj.high) / 2);
@@ -131,6 +135,9 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
     resp = await callResponses(true);
   } catch (e1) {
     log('visionEnrich → new-style JSON mode failed:', e1?.status, e1?.message || e1);
+    // Only a rejected request (400) can be about the JSON-mode parameter; a bad
+    // key, missing credit or outage is reported as it is.
+    if (e1?.status !== 400) throw e1;
     // Retry once with old-style
     try {
       resp = await callResponses(false);

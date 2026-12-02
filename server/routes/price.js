@@ -21,7 +21,11 @@ router.post('/price/:id', async (req, res, next) => {
     const llm = await priceWithLLM({ meta, condition, heuristicNotes: `Mode=${finalMode}` });
     console.log('[PRICE] llm response:', llm);
 
-    const base = llm?.suggested || 12;
+    if (!llm || !Number.isFinite(llm.suggested)) {
+      // Never save a made-up price.
+      return res.status(502).json({ ok: false, error: 'The price estimate failed: the model returned no price. Try again.' });
+    }
+    const base = llm.suggested;
     const h = heuristicAdjust(base, condition.rating, meta, finalMode);
     console.log('[PRICE] heuristic:', h);
 

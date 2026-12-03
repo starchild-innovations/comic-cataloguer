@@ -9,7 +9,7 @@ Electron desktop app to import comic cover photos, auto-extract details with Ope
 
 1. **Install prerequisites**
    - Node.js 22 or later
-   - MongoDB running locally (the default address is `mongodb://127.0.0.1:27017`)
+   - MongoDB running locally (the default address is `mongodb://127.0.0.1:27017`). Install the free [MongoDB Community Server](https://www.mongodb.com/try/download/community); on Windows its installer can run MongoDB as a service, so it starts with your computer.
    - An OpenAI API key
 
 2. **Clone and install**

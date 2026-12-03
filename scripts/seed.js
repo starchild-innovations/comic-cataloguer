@@ -10,8 +10,15 @@ if (!process.env.MONGODB_URI) {
   console.error('MONGODB_URI is not set. Copy .env.example to .env first.');
   process.exit(1);
 }
-// Same database as the app: the one named in MONGODB_URI.
-await mongoose.connect(process.env.MONGODB_URI);
+// Same database as the app: the one named in MONGODB_URI. Give up after 5 s
+// with the same plain message as the app, not a 30 s wait and a stack trace.
+try {
+  await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+} catch {
+  const shown = String(process.env.MONGODB_URI).replace(/\/\/[^@/]+@/, '//'); // hide any password
+  console.error(`Can't reach MongoDB at ${shown}. Start MongoDB (or check MONGODB_URI in .env), then run npm run seed again.`);
+  process.exit(1);
+}
 
 const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
 const COLORS = ['#1f2a44', '#6b2737', '#23493f', '#4a3b6b', '#7a4a1e'];

@@ -47,6 +47,8 @@ const ComicSchema = new mongoose.Schema({
     keywords: [String],
     confidence: Number
   },
+  // The AI's latest reading; `enriched` holds it merged with the user's corrections.
+  aiEnriched: { type: Object },
   userEdits: { type: Object, default: {} },
   condition: { rating: Number, notes: String },
   pricing: [PricingSchema],
@@ -57,7 +59,7 @@ const ComicSchema = new mongoose.Schema({
   status: { type: String, enum: ['new','enriched','priced','ready','listed'], default: 'new' },
   deletedAt: { type: Date, default: null },
   audit: [{ at: Date, field: String, from: mongoose.Schema.Types.Mixed, to: mongoose.Schema.Types.Mixed }]
-}, { timestamps: true });
+}, { timestamps: true, minimize: false });
 
 ComicSchema.index({
   'enriched.title': 'text',

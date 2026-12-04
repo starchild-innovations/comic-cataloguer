@@ -16,6 +16,14 @@ function withWarnings(pipeline, label) {
 
 export async function ensureDir(p){ await fsp.mkdir(p, { recursive: true }); }
 
+// Remove a comic's image folder (used when an import fails part-way).
+export async function removeImageDir(id){
+  const root = path.resolve(IMAGE_DIR);
+  const dir = path.resolve(root, String(id));
+  if (!dir.startsWith(root + path.sep)) return;
+  try { await fsp.rm(dir, { recursive: true, force: true }); } catch {}
+}
+
 export async function saveAndDerive(file, id){
   const baseDir = path.join(IMAGE_DIR, id.toString());
   await ensureDir(baseDir);

@@ -65,7 +65,9 @@ body {
   background: var(--input-bg); border: 1px solid var(--border);
   padding: 10px 14px; border-radius: 10px; color: var(--text);
 }
+[hidden] { display: none !important }
 .select-compact {
+  width: auto; flex: none;
   background: var(--input-bg); border: 1px solid var(--border);
   padding: 9px 10px; border-radius: 10px; color: var(--text); font-size: 13px;
 }

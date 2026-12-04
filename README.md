@@ -52,6 +52,9 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 
 ## Notes
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
+- Cover photos must be JPEG or PNG, up to 25 MB each. HEIC (the iPhone default) isn't supported: save those photos as JPEG first.
+- A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep a second copy.
+- Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them.
 - OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
 - OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
 - Export selected items as a zip with JSON data and images.
@@ -63,7 +66,7 @@ All endpoints return `{ ok, data, error }`. See `server/routes/*`.
 - **U** – Upload dialog
 - **P** – Price (in drawer)
 - **S** – Save (in drawer)
-- **L** – Listing (copy to clipboard)
+- **L** – Listing (drafts a sale listing; copy it with the buttons under it)
 
 ## Testing
 ```bash
@@ -79,6 +82,7 @@ npm test
 ## Troubleshooting
 - **"Can't reach MongoDB" when the app starts:** MongoDB is not running, or `MONGODB_URI` in `.env` points somewhere else. Start MongoDB (for example `mongod`, or the MongoDB service on Windows), then open the app again.
 - **"MONGODB_URI is not set":** copy `.env.example` to `.env`.
+- **"OPENAI_API_KEY is not set"** when you enrich, price or draft a listing: add your key to `.env`, then restart the app. Browsing your collection works without one.
 - **"Port 4310 is already in use":** Comic Cataloguer is probably open already. Close it, or set another `PORT` in `.env`.
 - **`npm run dev` shows "No server on port 4310":** read the server message above it in the terminal; it says what is wrong (most often MongoDB is not running).
 

@@ -22,12 +22,12 @@ export const publishers = () => req(`/api/comics/publishers`);
 export const stats = () => req(`/api/stats`);
 export const enrichLimit = () => req(`/api/limits/enrich`);
 
-export async function uploadFiles(files, onProgress) {
+export async function uploadFiles(files, onProgress, { allowSimilar = false } = {}) {
   return new Promise((resolve) => {
     const fd = new FormData();
     [...files].forEach(f => fd.append('images', f));
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload');
+    xhr.open('POST', allowSimilar ? '/api/upload?allowSimilar=1' : '/api/upload');
     if (typeof onProgress === 'function' && xhr.upload) {
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress(e.loaded / e.total);

@@ -21,6 +21,7 @@ import limitsRoutes from './routes/limits.js';
 import errorMiddleware from './middleware/error.js';
 import { createLocalGuard } from './middleware/localGuard.js';
 import filesRoutes from './routes/files.js';
+import { migrateEditedDetails } from './lib/editsMigration.js';
 
 
 dotenv.config();
@@ -58,6 +59,13 @@ export async function spawnServer(){
     const friendly = new Error(`Can't reach MongoDB at ${shown}. Start MongoDB (or check MONGODB_URI in .env), then try again.`);
     friendly.cause = err;
     throw friendly;
+  }
+
+  try {
+    const n = await migrateEditedDetails();
+    if (n) logger.info({ n }, 'Folded saved corrections into the shown details');
+  } catch (err) {
+    logger.warn({ err }, 'Could not fold saved corrections into the shown details');
   }
 
   // Static renderer

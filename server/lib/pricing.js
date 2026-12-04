@@ -1,4 +1,15 @@
 
+// The condition to price with: the one asked for, else the comic's saved one,
+// else the default from Settings. Kept within 1-10.
+export function pickConditionRating(requested, saved, fallback = 7) {
+  for (const v of [requested, saved, fallback]) {
+    if (v == null || v === '') continue;
+    const n = Number(v);
+    if (Number.isFinite(n)) return Math.min(10, Math.max(1, n));
+  }
+  return 7;
+}
+
 // Simple heuristic layer used alongside LLM output
 export function heuristicAdjust(base, conditionRating = 7, meta = {}, mode = 'balanced'){
   let suggested = base || 10;
@@ -26,7 +37,8 @@ export function heuristicAdjust(base, conditionRating = 7, meta = {}, mode = 'ba
   if (year) {
     const y = Number(year);
     if (y < 1980) { mult *= 1.25; factors.push('Pre-1980 vintage'); }
-    else if (y < 2000) { mult *= 1.1; factors.push('90s era interest'); }
+    else if (y < 1990) { mult *= 1.1; factors.push('1980s era interest'); }
+    else if (y < 2000) { mult *= 1.1; factors.push('1990s era interest'); }
   }
 
   // Aggressiveness

@@ -15,6 +15,10 @@ export function describeOpenAIError(err) {
 }
 
 export default function errorMiddleware(err, _req, res, _next){
+  // A malformed comic id (for example in an export) is a bad request, not a crash.
+  if (err && err.name === 'CastError') {
+    return res.status(400).json({ ok: false, error: 'That comic id is not valid.' });
+  }
   const friendly = describeOpenAIError(err);
   // An OpenAI problem is not this server's status code: report it as a bad gateway.
   const status = friendly ? 502 : (err.status || 500);

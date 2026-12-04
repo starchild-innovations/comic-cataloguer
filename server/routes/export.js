@@ -21,6 +21,7 @@ router.post('/export', async (req, res, next) => {
     const payload = docs.map(d => ({
       _id: d._id,
       enriched: d.enriched,
+      aiEnriched: d.aiEnriched,
       userEdits: d.userEdits,
       condition: d.condition,
       pricing: d.pricing,

@@ -2,7 +2,18 @@ import OpenAI from 'openai';
 import fs from 'node:fs/promises';
 import 'dotenv/config';
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Made on first use, so the app starts (and shows your collection) without a key.
+let cachedClient = null;
+export function getClient() {
+  if (cachedClient) return cachedClient;
+  if (!String(process.env.OPENAI_API_KEY || '').trim()) {
+    const err = new Error('OPENAI_API_KEY is not set. Add your OpenAI API key to .env, then restart the app.');
+    err.status = 503;
+    throw err;
+  }
+  cachedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  return cachedClient;
+}
 
 // Toggle verbose logs
 const DEBUG = String(process.env.DEBUG_OPENAI || '0') === '1';
@@ -126,7 +137,7 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
       // Old-style JSON mode (some server/SDK combos still expect this)
       base.response_format = { type: 'json_object' };
     }
-    return client.responses.create(base);
+    return getClient().responses.create(base);
   }
 
   let resp;
@@ -196,7 +207,7 @@ export async function priceWithLLM({ meta, condition, heuristicNotes }){
 
   let resp;
   try {
-    resp = await client.chat.completions.create({
+    resp = await getClient().chat.completions.create({
       model: text,
       temperature: 0.2,
       response_format: { type: 'json_object' },   // <— force JSON mode
@@ -240,7 +251,7 @@ export async function listingWithLLM(meta){
 
   let resp;
   try {
-    resp = await client.chat.completions.create({
+    resp = await getClient().chat.completions.create({
       model: text,
       temperature: 0.2,
       response_format: { type: 'json_object' },   // <— force JSON mode

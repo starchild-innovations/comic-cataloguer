@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { diffEdits, mergeEdits } from '../server/lib/edits.js';
+import { heuristicAdjust, pickConditionRating } from '../server/lib/pricing.js';
+import errorMiddleware from '../server/middleware/error.js';
+
+const ai = {
+  title: 'The Amazing Spider-Man', series: 'The Amazing Spider-Man', issueNumber: '300',
+  publisher: 'Marvel Comics', coverDate: '1988-05', primaryCharacters: ['Spider-Man', 'Venom'],
+  variant: { isVariant: false, label: '' }, barcode: null, summary: 'First full Venom.', confidence: 0.9
+};
+// What the drawer sends: every field, edited or not.
+const form = (over = {}) => ({
+  title: ai.title, series: ai.series, issueNumber: ai.issueNumber, publisher: ai.publisher,
+  coverDate: ai.coverDate, primaryCharacters: ['Spider-Man', 'Venom'],
+  variant: { isVariant: false, label: '' }, barcode: '', ...over
+});
+
+test('saving an unchanged form stores no corrections', () => {
+  assert.deepStrictEqual(diffEdits(form(), ai), {});
+});
+
+test('only the corrected fields are kept, and they win in the shown details', () => {
+  const edits = diffEdits(form({ title: 'Detective Comics', publisher: 'DC', primaryCharacters: ['Batman'] }), ai);
+  assert.deepStrictEqual(edits, { title: 'Detective Comics', publisher: 'DC', primaryCharacters: ['Batman'] });
+  const shown = mergeEdits(ai, edits);
+  assert.strictEqual(shown.title, 'Detective Comics');
+  assert.strictEqual(shown.publisher, 'DC');
+  assert.deepStrictEqual(shown.primaryCharacters, ['Batman']);
+  assert.strictEqual(shown.issueNumber, '300');      // untouched fields keep the AI's reading
+  assert.strictEqual(shown.summary, 'First full Venom.');
+});
+
+test('clearing a field is a correction; spacing alone is not', () => {
+  assert.deepStrictEqual(diffEdits(form({ issueNumber: '' }), ai), { issueNumber: '' });
+  assert.deepStrictEqual(diffEdits(form({ title: '  The Amazing Spider-Man ' }), ai), {});
+  assert.deepStrictEqual(diffEdits(form({ primaryCharacters: [' Spider-Man', 'Venom '] }), ai), {});
+});
+
+test('a variant label is a correction with isVariant set', () => {
+  assert.deepStrictEqual(diffEdits(form({ variant: { isVariant: true, label: 'Newsstand' } }), ai), { variant: { isVariant: true, label: 'Newsstand' } });
+});
+
+test('a partial save keeps earlier corrections', () => {
+  const previous = { publisher: 'DC' };
+  assert.deepStrictEqual(diffEdits({ title: 'Detective Comics' }, ai, previous), { title: 'Detective Comics', publisher: 'DC' });
+});
+
+test('a correction the new AI reading agrees with is dropped', () => {
+  const newRead = { ...ai, publisher: 'DC' };
+  assert.deepStrictEqual(diffEdits({ publisher: 'DC', title: 'Detective Comics' }, newRead), { title: 'Detective Comics' });
+});
+
+test('pricing uses the asked-for condition, else the saved one, else the default', () => {
+  assert.strictEqual(pickConditionRating(9, 4, 7), 9);
+  assert.strictEqual(pickConditionRating(undefined, 4, 7), 4);   // grid and bulk Price
+  assert.strictEqual(pickConditionRating(undefined, undefined, 6), 6);
+  assert.strictEqual(pickConditionRating(undefined, null, undefined), 7);
+  assert.strictEqual(pickConditionRating('', 3, 7), 3);
+  assert.strictEqual(pickConditionRating(15, 4, 7), 10);
+});
+
+test('a 1988 comic is not called 90s', () => {
+  const f = heuristicAdjust(100, 7, { coverDate: '1988-05' }, 'balanced').factors;
+  assert.ok(f.includes('1980s era interest'));
+  assert.ok(!f.some(x => /90s/.test(x)));
+  assert.ok(heuristicAdjust(100, 7, { coverDate: '1993' }, 'balanced').factors.includes('1990s era interest'));
+});
+
+test('a malformed comic id is a 400 with a plain message, not a 500', () => {
+  let status, body;
+  const res = { status(s) { status = s; return this; }, json(b) { body = b; return this; } };
+  const err = Object.assign(new Error('Cast to ObjectId failed for value "nope"'), { name: 'CastError' });
+  errorMiddleware(err, {}, res, () => {});
+  assert.strictEqual(status, 400);
+  assert.match(body.error, /not valid/);
+});

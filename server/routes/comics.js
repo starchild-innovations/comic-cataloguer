@@ -2,6 +2,7 @@ import { Router } from 'express';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import Comic from '../models/Comic.js';
+import { diffEdits, mergeEdits } from '../lib/edits.js';
 
 const AUDIT_CAP = 200;
 const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
@@ -30,7 +31,8 @@ router.get('/comics', async (req, res, next) => {
 
     const filter = {};
     if (!truthy(includeDeleted)) filter.deletedAt = null;
-    if (publisher) filter['enriched.publisher'] = publisher;
+    // "Marvel" finds "Marvel Comics" too, in any case.
+    if (publisher) filter['enriched.publisher'] = { $regex: '^' + escapeRegex(String(publisher).trim()), $options: 'i' };
     if (status) filter.status = status;
 
     if (yearMin || yearMax) {
@@ -87,7 +89,8 @@ router.get('/comics/:id', async (req, res, next) => {
 
 router.patch('/comics/:id', async (req, res, next) => {
   try {
-    const allowed = ['enriched','userEdits','condition','tags','status'];
+    // `enriched` is derived (the AI's reading plus userEdits), so it isn't set directly.
+    const allowed = ['userEdits','condition','tags','status'];
     const input = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
 
     const doc = await Comic.findById(req.params.id);
@@ -95,8 +98,21 @@ router.patch('/comics/:id', async (req, res, next) => {
 
     const before = doc.toObject();
     for (const [k, v] of Object.entries(input)) {
+      if (k === 'userEdits') continue;
+      if (sameValue(before[k], v)) continue;
       doc.set(k, v);
       doc.audit.push({ at: new Date(), field: k, from: before[k], to: v });
+    }
+    if (input.userEdits && typeof input.userEdits === 'object') {
+      // Keep only real corrections, and show, search and price by them.
+      const ai = before.aiEnriched ?? before.enriched ?? {};
+      const edits = diffEdits(input.userEdits, ai, before.userEdits || {});
+      if (!sameValue(before.userEdits || {}, edits)) {
+        doc.audit.push({ at: new Date(), field: 'userEdits', from: before.userEdits, to: edits });
+      }
+      doc.aiEnriched = ai;
+      doc.userEdits = edits;
+      doc.enriched = mergeEdits(ai, edits);
     }
     // Cap audit trail to last AUDIT_CAP entries
     if (doc.audit.length > AUDIT_CAP) {
@@ -153,6 +169,14 @@ router.post('/comics/bulk-delete', async (req, res, next) => {
     res.json({ ok: true, data: { matched: r.matchedCount, modified: r.modifiedCount } });
   } catch (e) { next(e); }
 });
+
+function sameValue(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function truthy(v) {
   if (v === true) return true;

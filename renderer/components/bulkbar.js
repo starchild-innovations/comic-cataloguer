@@ -89,13 +89,14 @@ async function bulkPrice() {
   const ids = getIds();
   if (!ids.length) return;
   const settings = getSettings();
-  const condition = { rating: settings.defaultCondition || 7, notes: '' };
+  // Each comic is priced at its own saved condition; the default is only a fallback.
+  const defaultRating = settings.defaultCondition || 7;
   const mode = settings.pricingMode;
   const t = toast(`Pricing 0/${ids.length}…`, { progress: true });
   let done = 0, failed = 0, firstError = '';
   for (const id of ids) {
     try {
-      const r = await API.price(id, { condition, mode });
+      const r = await API.price(id, { defaultRating, mode });
       if (!r.ok) { failed++; firstError = firstError || r.error; }
     } catch (e) { failed++; firstError = firstError || (e && e.message); }
     done++;

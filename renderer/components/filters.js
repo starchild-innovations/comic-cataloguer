@@ -1,8 +1,8 @@
 import * as API from './api.js';
 
 const SAVED_VIEWS = [
-  { name: 'Marvel keys', filters: { publisher: 'Marvel' } },
-  { name: 'DC keys', filters: { publisher: 'DC' } },
+  { name: 'Marvel', filters: { publisher: 'Marvel' } },
+  { name: 'DC', filters: { publisher: 'DC' } },
   { name: 'Pre-1980', filters: { yearMax: '1979' } },
   { name: 'Unenriched', filters: { status: 'new' } },
   { name: 'Needs review', filters: { needsReview: '1' } },

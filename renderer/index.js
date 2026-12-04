@@ -77,7 +77,8 @@ async function onAction(action, id) {
   if (action === 'price') {
     const t = toast('Pricing…', { progress: true });
     const settings = getSettings();
-    const res = await API.price(id, { condition: { rating: settings.defaultCondition || 7, notes: '' }, mode: settings.pricingMode });
+    // The server uses the comic's saved condition; the default is only a fallback.
+    const res = await API.price(id, { defaultRating: settings.defaultCondition || 7, mode: settings.pricingMode });
     t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
     await load();
   }

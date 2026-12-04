@@ -6,6 +6,12 @@ import { getSettings } from './settings.js';
 let currentId = null;
 let currentOnUpdated = null;
 let currentReady = false; // true once form fields are mounted
+let currentData = null;
+
+const FIELD_LABELS = {
+  title: 'title', series: 'series', issueNumber: 'issue #', publisher: 'publisher',
+  coverDate: 'cover date', primaryCharacters: 'characters', variant: 'variant label', barcode: 'barcode'
+};
 
 export async function initDrawer(id, onUpdated) {
   currentId = id;
@@ -22,6 +28,7 @@ export async function initDrawer(id, onUpdated) {
     return;
   }
 
+  currentData = data;
   const meta = { ...(data.enriched || {}), ...(data.userEdits || {}) };
 
   wrap.replaceChildren(
@@ -39,6 +46,7 @@ export function closeDrawer() {
   wrap.replaceChildren();
   currentId = null;
   currentReady = false;
+  currentData = null;
 }
 
 function saveCurrent() { if (currentId && currentReady) doSave(currentId, currentOnUpdated); }
@@ -54,6 +62,9 @@ async function doSave(id, onUpdated) {
 }
 
 async function doPrice(id, onUpdated) {
+  // Save the form first, so the price uses the details and condition shown.
+  const saved = await API.updateComic(id, collect());
+  if (!saved.ok) return toast(saved.error || 'Could not save your changes, so the comic was not priced.', { sticky: true });
   const ratingEl = document.querySelector('[name=condition]');
   const rating = Number((ratingEl && ratingEl.value) || 7);
   const t = toast('Pricing…', { progress: true });
@@ -73,8 +84,16 @@ async function doListing(id) {
 async function doReEnrich(id) {
   const hintEl = document.querySelector('[name=hint]');
   const hint = hintEl ? hintEl.value.trim() : '';
+  // Saved corrections normally win over a new reading; Re-enrich here replaces them, after asking.
+  const edited = Object.keys((currentData && currentData.userEdits) || {});
+  let dropEdits = false;
+  if (edited.length) {
+    const names = edited.map(k => FIELD_LABELS[k] || k).join(', ');
+    if (!window.confirm(`Re-enrich replaces your corrections (${names}) with a new reading of the cover. Continue?`)) return;
+    dropEdits = true;
+  }
   const t = toast('Enriching…', { progress: true });
-  const res = await API.enrich(id, { hint });
+  const res = await API.enrich(id, { hint, dropEdits });
   t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
   if (currentOnUpdated) currentOnUpdated();
   if (res.ok && currentId === id) initDrawer(id, currentOnUpdated);
@@ -124,7 +143,8 @@ function buildHeader(id, meta, data) {
 
 function buildEditorSection(meta, data) {
   const section = el('div', { class: 'section' });
-  const enriched = data.enriched || {};
+  // The AI's own reading, so a corrected field shows "edited".
+  const enriched = data.aiEnriched || data.enriched || {};
 
   const row = el('div', { class: 'row' });
   row.appendChild(field('Title', 'title', meta.title, 'text', enriched.title));

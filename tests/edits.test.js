@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { diffEdits, mergeEdits } from '../server/lib/edits.js';
-import { heuristicAdjust, pickConditionRating } from '../server/lib/pricing.js';
+import { applyPriceMode, pickConditionRating } from '../server/lib/pricing.js';
 import errorMiddleware from '../server/middleware/error.js';
 
 const ai = {
@@ -28,7 +28,7 @@ test('only the corrected fields are kept, and they win in the shown details', ()
   assert.strictEqual(shown.publisher, 'DC');
   assert.deepStrictEqual(shown.primaryCharacters, ['Batman']);
   assert.strictEqual(shown.issueNumber, '300');      // untouched fields keep the AI's reading
-  assert.strictEqual(shown.summary, 'First full Venom.');
+  assert.strictEqual(shown.summary, '');                 // it described the uncorrected comic
 });
 
 test('clearing a field is a correction; spacing alone is not', () => {
@@ -60,11 +60,31 @@ test('pricing uses the asked-for condition, else the saved one, else the default
   assert.strictEqual(pickConditionRating(15, 4, 7), 10);
 });
 
-test('a 1988 comic is not called 90s', () => {
-  const f = heuristicAdjust(100, 7, { coverDate: '1988-05' }, 'balanced').factors;
-  assert.ok(f.includes('1980s era interest'));
-  assert.ok(!f.some(x => /90s/.test(x)));
-  assert.ok(heuristicAdjust(100, 7, { coverDate: '1993' }, 'balanced').factors.includes('1990s era interest'));
+test('correcting which comic it is hides the AI summary and keywords of the old reading', () => {
+  const withKw = { ...ai, keywords: ['venom', 'symbiote'] };
+  const shown = mergeEdits(withKw, diffEdits(form({ title: 'Detective Comics', primaryCharacters: ['Batman'] }), withKw));
+  assert.strictEqual(shown.summary, '');
+  assert.deepStrictEqual(shown.keywords, []);
+  assert.strictEqual(withKw.summary, 'First full Venom.');      // the AI's reading is kept as it was
+  // A correction that doesn't change which comic it is keeps the summary.
+  const dated = mergeEdits(withKw, diffEdits(form({ coverDate: '1988-06' }), withKw));
+  assert.strictEqual(dated.summary, 'First full Venom.');
+  assert.strictEqual(mergeEdits(withKw, {}).summary, 'First full Venom.');
+});
+
+test("the AI's price is used as given; only the setting moves it", () => {
+  const llm = { suggested: 100, low: 80, mid: 100, high: 130, factors: ['First full Venom'], confidence: 0.8 };
+  assert.deepStrictEqual(
+    { ...applyPriceMode(llm, 'balanced'), factors: undefined },
+    { suggested: 100, low: 80, mid: 100, high: 130, factors: undefined, confidence: 0.8 });
+  assert.deepStrictEqual(applyPriceMode(llm, 'balanced').factors, ['First full Venom']);
+  assert.strictEqual(applyPriceMode(llm, 'conservative').suggested, 90);
+  assert.strictEqual(applyPriceMode(llm, 'aggressive').suggested, 110);
+  assert.ok(applyPriceMode(llm, 'aggressive').factors.some(f => /Aggressive/.test(f)));
+  // a missing or inconsistent range is filled around the suggestion
+  const bare = applyPriceMode({ suggested: 50, low: 70 }, 'balanced');
+  assert.ok(bare.low <= 50 && bare.high >= 50 && bare.low <= bare.mid && bare.mid <= bare.high, JSON.stringify(bare));
+  assert.strictEqual(bare.confidence, 0.6);
 });
 
 test('a malformed comic id is a 400 with a plain message, not a 500', () => {

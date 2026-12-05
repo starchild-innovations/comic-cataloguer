@@ -126,6 +126,10 @@ function buildHeader(id, meta, data) {
 
   if (meta.summary) {
     right.appendChild(el('div', { style: 'margin-top:8px; color:var(--muted)' }, meta.summary));
+  } else if (data.aiEnriched?.summary) {
+    // mergeEdits dropped it: it described the cover before the user's correction.
+    right.appendChild(el('div', { style: 'margin-top:8px; color:var(--muted); font-style:italic' },
+      "The AI's summary is hidden because you corrected which comic this is. Re-enrich to replace your corrections with a new reading."));
   }
 
   const closeBtn = el('button', {

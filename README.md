@@ -43,7 +43,7 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 | `OPENAI_MODEL_VISION` | no | `gpt-4o` | Model that reads cover photos. |
 | `OPENAI_MODEL_TEXT` | no | `gpt-4o-mini` | Model that estimates prices and writes listings. |
 | `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. |
-| `PRICE_HEURISTIC` | no | `balanced` | `conservative`, `balanced` or `aggressive` price adjustment. |
+| `PRICE_HEURISTIC` | no | `balanced` | `conservative` (-10%), `balanced` or `aggressive` (+10%), applied to the AI's price estimate. |
 | `ENABLE_OCR` | no | `false` | Set to `true` to read cover text on your computer before calling OpenAI. |
 | `ALLOWED_HOSTS` | no | none | Extra host names the local server answers to. By default it answers only `localhost`, `127.0.0.1` and `[::1]`, and refuses uploads and changes sent from other sites. |
 | `IMAGE_DIR` | no | `./data/images` | Where imported photos and their resized copies are kept. |
@@ -54,7 +54,7 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
 - Cover photos must be JPEG or PNG, up to 25 MB each. HEIC (the iPhone default) isn't supported: save those photos as JPEG first.
 - A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep a second copy.
-- Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them.
+- Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them. Correcting which comic it is (title, series, issue, publisher or characters) hides the AI's summary of the old reading.
 - OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
 - OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
 - Export selected items as a zip with JSON data and images.
@@ -89,7 +89,7 @@ npm test
 ## Known Limitations
 - **No installers yet.** `npm run dist` is not ready to use: a packaged app ships without a `.env` and has no screen for `MONGODB_URI` or the OpenAI key, so it stops at startup. Run from source as above.
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
-- **No live sales data yet.** Comparable sales ("comps") are not fetched from any marketplace, so prices come from the AI estimate and the condition rules only.
+- **No live sales data yet.** Comparable sales ("comps") are not fetched from any marketplace, so prices come from the AI estimate only (it weighs condition, publisher, characters, era and variants), with your Conservative / Aggressive setting applied.
 - **Search understands a few operators.** `-foo` leaves out results containing "foo", and `"exact phrase"` matches that phrase only.
 
 ## Security

@@ -41,6 +41,20 @@ export function diffEdits(input = {}, ai = {}, previous = {}) {
   return out;
 }
 
+// Fields that say which comic this is. When the user corrects one, the AI's
+// summary and keywords describe the comic it thought it saw, so the shown
+// details leave them out (they stay in aiEnriched).
+export const IDENTITY_FIELDS = ['title', 'series', 'issueNumber', 'publisher', 'primaryCharacters'];
+
+export function hasIdentityEdits(edits = {}) {
+  return IDENTITY_FIELDS.some(f => edits && Object.prototype.hasOwnProperty.call(edits, f));
+}
+
 export function mergeEdits(ai = {}, edits = {}) {
-  return { ...(ai || {}), ...(edits || {}) };
+  const merged = { ...(ai || {}), ...(edits || {}) };
+  if (hasIdentityEdits(edits)) {
+    merged.summary = '';
+    merged.keywords = [];
+  }
+  return merged;
 }

@@ -1,14 +1,9 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings } from './settings.js';
+import { sortFiles, skippedNames } from './importFilter.js';
 
-// Mirror the server's accepted MIME list (server/routes/upload.js)
-// (HEIC is not accepted: the image library's prebuilt build can't decode it.)
-const ACCEPTED_MIME = /^(image\/jpe?g|image\/png)$/i;
-const ACCEPTED_EXT = /\.(jpe?g|png)$/i;
-const MAX_BYTES = 25 * 1024 * 1024; // matches the server's limit
 const BATCH = 50;                    // the server takes at most 50 files per request
-const isAcceptedFile = (f) => ACCEPTED_MIME.test(f.type) || (f.name && ACCEPTED_EXT.test(f.name));
 
 export function initUploader(onDone) {
   const fileInput = document.getElementById('fileInput');
@@ -55,7 +50,7 @@ async function collectFiles(dt) {
       walkers.push(walkDir(entry, out));
     } else {
       const f = item.getAsFile();
-      if (f && isAcceptedFile(f)) out.push(f);
+      if (f) out.push(f);
     }
   }
   await Promise.all(walkers);
@@ -84,9 +79,9 @@ function walkDir(entry, out) {
         for (const e of entries) {
           if (e.isFile) {
             all.push(new Promise(r => e.file(f => {
-              if (isAcceptedFile(f)) out.push(f);
+              out.push(f);
               r();
-            })));
+            }, () => r())));
           } else if (e.isDirectory) {
             all.push(walkDir(e, out));
           }
@@ -102,15 +97,11 @@ function walkDir(entry, out) {
 }
 
 async function importFiles(files, onDone, inputEl) {
-  const all = [...(files || [])];
-  const accepted = all.filter(isAcceptedFile);
-  const skipped = all.length - accepted.length;
-  const list = accepted.filter(f => !(f.size > MAX_BYTES));
-  const tooBig = accepted.length - list.length;
-  if (skipped) toast(`Skipped ${skipped} unsupported file(s): JPEG or PNG only (save HEIC photos as JPEG first)`, { sticky: !list.length });
-  if (tooBig) toast(`Skipped ${tooBig} file(s) over 25 MB`, { sticky: true });
+  const { list, unsupported, tooBig } = sortFiles([...(files || [])]);
+  if (unsupported.length) toast(`${skippedNames(unsupported)}: JPEG or PNG only (save HEIC photos as JPEG first)`, { sticky: !list.length });
+  if (tooBig.length) toast(`${skippedNames(tooBig)}: over 25 MB`, { sticky: true });
   if (!list.length) {
-    if (!skipped && !tooBig) toast('No image files');
+    if (!unsupported.length && !tooBig.length) toast('No image files');
     if (inputEl) inputEl.value = '';
     return;
   }

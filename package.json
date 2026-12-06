@@ -1,6 +1,6 @@
 {
   "name": "comic-cataloguer",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Desktop Electron app to catalog comic covers, enrich with OpenAI, and estimate prices.",
   "main": "electron/main.js",
   "author": "Starchild Innovations LLC",

@@ -53,11 +53,11 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 ## Notes
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
 - Cover photos must be JPEG or PNG, up to 25 MB each. HEIC (the iPhone default) isn't supported: save those photos as JPEG first.
-- A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep a second copy.
-- Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them. Correcting which comic it is (title, series, issue, publisher or characters) hides the AI's summary of the old reading.
+- A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep it as a second copy. The very same image file is never imported twice.
+- Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them. Correcting which comic it is (title, series, issue, publisher or characters) hides the AI's summary of the old reading and removes its price, so price it again.
 - OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
 - OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
-- Export selected items as a zip with JSON data and images.
+- Export selected items as a zip with their JSON data and thumbnail images.
 
 ## API (JSON envelopes)
 All endpoints return `{ ok, data, error }`. See `server/routes/*`.

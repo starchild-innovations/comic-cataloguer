@@ -7,7 +7,8 @@ import fsp from 'node:fs/promises';
 import crypto from 'node:crypto';
 import Comic from '../models/Comic.js';
 import { saveAndDerive, removeImageDir } from '../lib/storage.js';
-import { computeImageHash, hammingDistance, SIMILAR_THRESHOLD } from '../lib/imageHash.js';
+import { computeImageHash } from '../lib/imageHash.js';
+import { findDuplicate } from '../lib/duplicates.js';
 
 const router = Router();
 
@@ -81,24 +82,12 @@ router.post('/upload', (req, res, next) => {
         }
         try { imageHash = await computeImageHash(f.path); } catch {}
 
-        // 1. Perceptual match against existing docs (best-effort; non-atomic)
-        let existing = null;
-        let matchKind = null;
-        if (imageHash && !allowSimilar) {
-          const candidates = await Comic.find(
-            { imageHash: { $exists: true, $ne: null } },
-            { imageHash: 1, deletedAt: 1 }
-          ).lean();
-          let best = null, bestDist = Infinity;
-          for (const c of candidates) {
-            const d = hammingDistance(imageHash, c.imageHash);
-            if (d < bestDist) { best = c; bestDist = d; }
-          }
-          if (best && bestDist <= SIMILAR_THRESHOLD) {
-            existing = await Comic.findById(best._id);
-            matchKind = `perceptual(d=${bestDist})`;
-          }
-        }
+        // 1. The very same file first (an exact duplicate), then a look-alike photo.
+        // Checking the file first matters: "Import anyway" can keep a second photo of a
+        // comic, but never a second copy of the same file, so it must not be offered for one.
+        const match = await findDuplicate(Comic, { fileHash, imageHash, allowSimilar });
+        let existing = match ? match.doc : null;
+        let matchKind = match ? match.kind : null;
 
         // 2. Atomic upsert by fileHash. This collapses find-then-insert into a single
         // operation so two concurrent uploads of the same bytes can never both insert.

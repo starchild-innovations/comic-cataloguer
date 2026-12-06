@@ -34,7 +34,7 @@ export async function initDrawer(id, onUpdated) {
   wrap.replaceChildren(
     buildHeader(id, meta, data),
     buildEditorSection(meta, data),
-    buildPricingSection(data.pricing || []),
+    buildPricingSection(data.pricing || [], Number.isFinite(data.latestPriceSuggested)),
     buildAuditSection(data.audit || [])
   );
   currentReady = true;
@@ -284,12 +284,18 @@ async function copyToClipboard(text) {
   }
 }
 
-function buildPricingSection(pricing) {
+function buildPricingSection(pricing, hasCurrentPrice = true) {
   const section = el('div', { class: 'section' });
   section.appendChild(el('h3', {}, 'Pricing history'));
 
   if (!pricing.length) {
     section.appendChild(el('span', { class: 'muted' }, 'None'));
+    return section;
+  }
+
+  if (!hasCurrentPrice) {
+    // The earlier estimates were for the comic before it was corrected.
+    section.appendChild(el('span', { class: 'muted' }, 'No price since you corrected which comic this is. Use Price to get a new estimate.'));
     return section;
   }
 

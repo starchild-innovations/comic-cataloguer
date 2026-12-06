@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import Comic from '../models/Comic.js';
-import { diffEdits, mergeEdits } from '../lib/edits.js';
+import { diffEdits, mergeEdits, identityChanged } from '../lib/edits.js';
 
 const AUDIT_CAP = 200;
 const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
@@ -113,6 +113,14 @@ router.patch('/comics/:id', async (req, res, next) => {
       doc.aiEnriched = ai;
       doc.userEdits = edits;
       doc.enriched = mergeEdits(ai, edits);
+      // The saved price was estimated for the comic as it was read before this
+      // correction, so it no longer counts on the card, in sorting or in the totals.
+      // The estimates themselves stay in the pricing history.
+      if (identityChanged(before.userEdits || {}, edits) && before.latestPriceSuggested != null) {
+        doc.audit.push({ at: new Date(), field: 'latestPriceSuggested', from: before.latestPriceSuggested, to: null });
+        doc.latestPriceSuggested = undefined;
+        if (doc.status === 'priced') doc.status = 'enriched';
+      }
     }
     // Cap audit trail to last AUDIT_CAP entries
     if (doc.audit.length > AUDIT_CAP) {

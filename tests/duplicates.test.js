@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { findDuplicate } from '../server/lib/duplicates.js';
+
+// A stand-in for the Comic model holding one imported cover.
+function collection(docs) {
+  return {
+    findOne: async (q) => docs.find(d => d.fileHash === q.fileHash) || null,
+    find: () => ({ lean: async () => docs.filter(d => d.imageHash) }),
+    findById: async (id) => docs.find(d => d._id === id) || null
+  };
+}
+const spidey = { _id: 'c1', fileHash: 'aaa', imageHash: 'ffff0000ffff0000' };
+
+test('the very same file is an exact duplicate, with or without "Import anyway"', async () => {
+  const Comic = collection([spidey]);
+  for (const allowSimilar of [false, true]) {
+    const match = await findDuplicate(Comic, { fileHash: 'aaa', imageHash: spidey.imageHash, allowSimilar });
+    assert.strictEqual(match.kind, 'fileHash');
+    assert.strictEqual(match.doc._id, 'c1');
+  }
+});
+
+test('a different photo of the same cover is a look-alike that "Import anyway" lets through', async () => {
+  const Comic = collection([spidey]);
+  const rephoto = { fileHash: 'bbb', imageHash: 'ffff0000ffff0001' };   // one bit apart
+  const match = await findDuplicate(Comic, { ...rephoto, allowSimilar: false });
+  assert.match(match.kind, /^perceptual/);
+  assert.strictEqual(match.doc._id, 'c1');
+  assert.strictEqual(await findDuplicate(Comic, { ...rephoto, allowSimilar: true }), null);
+});
+
+test('a different cover matches nothing', async () => {
+  const Comic = collection([spidey]);
+  assert.strictEqual(await findDuplicate(Comic, { fileHash: 'ccc', imageHash: '0000ffff0000ffff', allowSimilar: false }), null);
+  assert.strictEqual(await findDuplicate(Comic, { fileHash: 'ccc', imageHash: null, allowSimilar: false }), null);
+});

@@ -50,6 +50,14 @@ export function hasIdentityEdits(edits = {}) {
   return IDENTITY_FIELDS.some(f => edits && Object.prototype.hasOwnProperty.call(edits, f));
 }
 
+// True when two sets of corrections disagree about which comic it is. A price
+// estimated before such a change was for a different comic.
+export function identityChanged(previous = {}, next = {}) {
+  const has = (o, f) => !!o && Object.prototype.hasOwnProperty.call(o, f);
+  return IDENTITY_FIELDS.some(f =>
+    has(previous, f) !== has(next, f) || (has(next, f) && norm(f, previous[f]) !== norm(f, next[f])));
+}
+
 export function mergeEdits(ai = {}, edits = {}) {
   const merged = { ...(ai || {}), ...(edits || {}) };
   if (hasIdentityEdits(edits)) {

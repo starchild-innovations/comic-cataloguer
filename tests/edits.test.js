@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { diffEdits, mergeEdits } from '../server/lib/edits.js';
+import { diffEdits, mergeEdits, identityChanged } from '../server/lib/edits.js';
 import { applyPriceMode, pickConditionRating } from '../server/lib/pricing.js';
 import errorMiddleware from '../server/middleware/error.js';
 
@@ -70,6 +70,19 @@ test('correcting which comic it is hides the AI summary and keywords of the old 
   const dated = mergeEdits(withKw, diffEdits(form({ coverDate: '1988-06' }), withKw));
   assert.strictEqual(dated.summary, 'First full Venom.');
   assert.strictEqual(mergeEdits(withKw, {}).summary, 'First full Venom.');
+});
+
+test('a price is out of date only when the correction changes which comic it is', () => {
+  const batman = diffEdits(form({ title: 'Batman', series: 'Batman', issueNumber: '404', publisher: 'DC', primaryCharacters: ['Batman'] }), ai);
+  assert.strictEqual(identityChanged({}, batman), true);               // first correction
+  assert.strictEqual(identityChanged(batman, batman), false);          // saving the same form again
+  assert.strictEqual(identityChanged(batman, { ...batman, issueNumber: '405' }), true);
+  assert.strictEqual(identityChanged(batman, {}), true);               // the correction was undone
+  // Cover date, variant and barcode don't change which comic was priced.
+  assert.strictEqual(identityChanged({}, diffEdits(form({ coverDate: '1988-06', barcode: '123' }), ai)), false);
+  assert.strictEqual(identityChanged(batman, { ...batman, coverDate: '1987-01' }), false);
+  // Spacing alone is not a change.
+  assert.strictEqual(identityChanged({ primaryCharacters: ['Batman'] }, { primaryCharacters: [' Batman '] }), false);
 });
 
 test("the AI's price is used as given; only the setting moves it", () => {

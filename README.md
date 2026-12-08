@@ -27,6 +27,7 @@ Copy `.env.example` to `.env`, then set `OPENAI_API_KEY`. The other values work 
 npm start      # opens the app; it starts its own local server
 npm run dev    # the same, reloading the server when you change its code
 ```
+The first start prints "Downloading Electron binary..." and fetches the Electron runtime before the window opens, so it needs an internet connection and takes a little longer. Later starts skip this.
 
 5. **Seed demo data (optional)**
 ```bash

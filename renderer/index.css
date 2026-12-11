@@ -126,6 +126,13 @@ button.btn-ghost { background: transparent; color: var(--text); border: 1px soli
 .thumb { width: 100%; height: 320px; object-fit: cover; display: block; background: var(--input-bg) }
 .card .meta { padding: 10px; font-size: 13px; color: var(--muted) }
 .card .title { color: var(--text); font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* The card's title is the button that opens it: it looks like the title, with a clear focus ring. */
+.card .card-open {
+  display: block; width: 100%; text-align: left; background: none; border: none; box-shadow: none;
+  padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; border-radius: 4px;
+}
+.card .card-open:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px }
+.card:focus-within { border-color: var(--primary) }
 .card .row-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; gap: 6px }
 .card .price { color: var(--ok); font-weight: 600; font-size: 13px }
 
@@ -134,7 +141,7 @@ button.btn-ghost { background: transparent; color: var(--text); border: 1px soli
   background: rgba(0,0,0,.55); border-radius: 6px; padding: 4px;
   display: flex; opacity: 0; transition: opacity .15s;
 }
-.card:hover .checkbox-wrap, .card.selected .checkbox-wrap, .has-selection .card .checkbox-wrap { opacity: 1 }
+.card:hover .checkbox-wrap, .card:focus-within .checkbox-wrap, .card.selected .checkbox-wrap, .has-selection .card .checkbox-wrap { opacity: 1 }
 .card .checkbox-wrap input { width: 16px; height: 16px; cursor: pointer }
 
 .card .quick { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px }

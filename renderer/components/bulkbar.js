@@ -1,6 +1,6 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
-import { getSettings } from './settings.js';
+import { getSettings, pricingModeParam } from './settings.js';
 
 let barEl;
 let getIds = () => [];
@@ -91,7 +91,7 @@ async function bulkPrice() {
   const settings = getSettings();
   // Each comic is priced at its own saved condition; the default is only a fallback.
   const defaultRating = settings.defaultCondition || 7;
-  const mode = settings.pricingMode;
+  const mode = pricingModeParam(settings);
   const t = toast(`Pricing 0/${ids.length}…`, { progress: true });
   let done = 0, failed = 0, firstError = '';
   for (const id of ids) {

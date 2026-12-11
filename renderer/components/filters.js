@@ -125,7 +125,18 @@ export function initFilters(onChange) {
   }
 
   function applyView(f) {
-    if (f.publisher !== undefined) el.querySelector('#fPublisher').value = f.publisher;
+    if (f.publisher !== undefined) {
+      // "Marvel" is not one of the listed names ("Marvel Comics" is): add it, so the
+      // view filters to every publisher starting with it instead of to nothing.
+      const sel = el.querySelector('#fPublisher');
+      if (f.publisher && ![...sel.options].some(o => o.value === f.publisher)) {
+        const opt = document.createElement('option');
+        opt.value = f.publisher;
+        opt.textContent = `${f.publisher} (all)`;
+        sel.insertBefore(opt, sel.options[1] || null);
+      }
+      sel.value = f.publisher;
+    }
     if (f.yearMin !== undefined) el.querySelector('#fYearMin').value = f.yearMin;
     if (f.yearMax !== undefined) el.querySelector('#fYearMax').value = f.yearMax;
     if (f.characters !== undefined) el.querySelector('#fChars').value = f.characters;
@@ -160,6 +171,7 @@ export function renderFilterChips(filters, onClear) {
     const x = document.createElement('button');
     x.textContent = '✕';
     x.title = 'Remove';
+    x.setAttribute('aria-label', `Remove filter ${text}`);
     x.addEventListener('click', () => onClear(k));
     chip.appendChild(x);
     wrap.appendChild(chip);
@@ -169,8 +181,9 @@ export function renderFilterChips(filters, onClear) {
 function makeInput(label, id, placeholder = '') {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const lab = document.createElement('div');
+  const lab = document.createElement('label');
   lab.className = 'label';
+  lab.htmlFor = id;
   lab.textContent = label;
   const input = document.createElement('input');
   input.className = 'input';
@@ -183,8 +196,9 @@ function makeInput(label, id, placeholder = '') {
 function makeSelect(label, id, options) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const lab = document.createElement('div');
+  const lab = document.createElement('label');
   lab.className = 'label';
+  lab.htmlFor = id;
   lab.textContent = label;
   const sel = document.createElement('select');
   sel.className = 'input';

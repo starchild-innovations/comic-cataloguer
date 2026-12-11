@@ -1,28 +1,36 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
-import { openModal } from './modal.js';
-import { getSettings } from './settings.js';
+import { openModal, isModalOpen } from './modal.js';
+import { getSettings, pricingModeParam } from './settings.js';
 
 let currentId = null;
 let currentOnUpdated = null;
 let currentReady = false; // true once form fields are mounted
 let currentData = null;
+let opener = null;        // what had focus before the drawer opened, to return to on close
 
 const FIELD_LABELS = {
   title: 'title', series: 'series', issueNumber: 'issue #', publisher: 'publisher',
   coverDate: 'cover date', primaryCharacters: 'characters', variant: 'variant label', barcode: 'barcode'
 };
 
-export async function initDrawer(id, onUpdated) {
+export async function initDrawer(id, onUpdated, { focus = true } = {}) {
   currentId = id;
   currentOnUpdated = onUpdated;
   currentReady = false;
 
   const wrap = document.getElementById('drawer');
+  if (focus) {
+    const active = document.activeElement;
+    if (!active || !wrap.contains(active)) opener = active && active !== document.body ? active : null;
+  }
   wrap.classList.add('open');
+  wrap.setAttribute('aria-label', 'Comic details');
   wrap.replaceChildren(sectionWithText('Loading…'));
 
   const { ok, data } = await API.getComic(id);
+  // Another comic was opened while this one loaded: its reply must not fill the drawer.
+  if (currentId !== id) return;
   if (!ok || !data) {
     wrap.replaceChildren(sectionWithText('Failed to load'));
     return;
@@ -38,6 +46,12 @@ export async function initDrawer(id, onUpdated) {
     buildAuditSection(data.audit || [])
   );
   currentReady = true;
+  // Keyboard users land in the drawer, not at the end of the grid. The drawer
+  // itself takes focus (not a field), so the S, P and L shortcuts still work.
+  if (focus) {
+    wrap.setAttribute('tabindex', '-1');
+    wrap.focus({ preventScroll: true });
+  }
 }
 
 export function closeDrawer() {
@@ -47,7 +61,31 @@ export function closeDrawer() {
   currentId = null;
   currentReady = false;
   currentData = null;
+  // Back to the card (or whatever) that opened it, if it is still on the page.
+  const back = opener;
+  opener = null;
+  if (back && back.isConnected) back.focus();
+  else {
+    const card = document.querySelector('#grid .card-open');
+    if (card) card.focus();
+  }
 }
+
+// Escape closes the drawer. In a field, the first Escape only leaves the field
+// (so a stray Escape doesn't throw away typing); a second one closes it.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !currentId || isModalOpen()) return;
+  const wrap = document.getElementById('drawer');
+  const t = e.target;
+  if (t && wrap.contains(t) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) {
+    e.preventDefault();
+    const closeBtn = wrap.querySelector('.drawer-close');
+    if (closeBtn) closeBtn.focus(); else t.blur();
+    return;
+  }
+  e.preventDefault();
+  closeDrawer();
+});
 
 function saveCurrent() { if (currentId && currentReady) doSave(currentId, currentOnUpdated); }
 function priceCurrent() { if (currentId && currentReady) doPrice(currentId, currentOnUpdated); }
@@ -69,16 +107,22 @@ async function doPrice(id, onUpdated) {
   const rating = Number((ratingEl && ratingEl.value) || 7);
   const t = toast('Pricing…', { progress: true });
   const settings = getSettings();
-  const res = await API.price(id, { condition: { rating, notes: '' }, mode: settings.pricingMode });
+  const res = await API.price(id, { condition: { rating, notes: '' }, mode: pricingModeParam(settings) });
   t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
   onUpdated && onUpdated();
-  if (res.ok && currentId === id) initDrawer(id, onUpdated);
+  if (res.ok && currentId === id) initDrawer(id, onUpdated, { focus: false });
 }
 
 async function doListing(id) {
+  // Save the form first, so the listing uses the details shown (as Price does).
+  const saved = await API.updateComic(id, collect());
+  if (!saved.ok) return toast(saved.error || 'Could not save your changes, so no listing was drafted.', { sticky: true });
+  if (currentOnUpdated) currentOnUpdated();
+  const t = toast('Drafting listing…', { progress: true });
   const r = await API.listing(id);
-  if (!r.ok) return toast(r.error || 'Listing failed', { sticky: true });
-  showListingPane(r.data);
+  if (!r.ok) return t.done(r.error || 'Listing failed', { sticky: true });
+  t.done('Listing drafted');
+  if (currentId === id) showListingPane(r.data);
 }
 
 async function doReEnrich(id) {
@@ -96,7 +140,7 @@ async function doReEnrich(id) {
   const res = await API.enrich(id, { hint, dropEdits });
   t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
   if (currentOnUpdated) currentOnUpdated();
-  if (res.ok && currentId === id) initDrawer(id, currentOnUpdated);
+  if (res.ok && currentId === id) initDrawer(id, currentOnUpdated, { focus: false });
 }
 
 document.addEventListener('shortcut:save', saveCurrent);
@@ -106,7 +150,7 @@ document.addEventListener('shortcut:listing', listingCurrent);
 function buildHeader(id, meta, data) {
   const header = el('div', { class: 'header' });
 
-  const img = el('img', { class: 'preview', src: `/api/file/${id}/display`, alt: 'cover' });
+  const img = el('img', { class: 'preview', src: `/api/file/${id}/display`, alt: `Cover of ${meta.title || 'this comic'}` });
   img.addEventListener('click', () => openLightbox(id));
   img.onerror = () => { img.style.display = 'none'; };
   header.appendChild(img);
@@ -133,8 +177,9 @@ function buildHeader(id, meta, data) {
   }
 
   const closeBtn = el('button', {
-    class: 'btn-secondary',
-    title: 'Close',
+    class: 'btn-secondary drawer-close',
+    title: 'Close (Esc)',
+    'aria-label': 'Close details',
     style: 'padding:4px 8px; position:absolute; top:10px; right:10px'
   }, '✕');
   closeBtn.addEventListener('click', closeDrawer);
@@ -217,14 +262,14 @@ function showListingPane(listing) {
   const bulletsField = el('div', { class: 'field' });
   bulletsField.appendChild(el('div', { class: 'label' }, 'Bullets (one per line)'));
   const bulletsIn = el('textarea', { class: 'input', name: 'lstBullets', rows: '5' });
-  bulletsIn.value = (listing.bullets || []).join('\n');
+  bulletsIn.value = asList(listing.bullets).join('\n');
   bulletsField.appendChild(bulletsIn);
   pane.appendChild(bulletsField);
 
   const tagsField = el('div', { class: 'field' });
   tagsField.appendChild(el('div', { class: 'label' }, 'Hashtags (space-separated)'));
   const tagsIn = el('input', { class: 'input', name: 'lstTags' });
-  tagsIn.value = (listing.hashtags || []).join(' ');
+  tagsIn.value = asList(listing.hashtags).join(' ');
   tagsField.appendChild(tagsIn);
   pane.appendChild(tagsField);
 
@@ -258,6 +303,12 @@ function showListingPane(listing) {
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     return `<h2>${esc(d.title)}</h2><ul>${d.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul><p>${d.hashtags.map(esc).join(' ')}</p>`;
   }
+}
+
+// A list from the server, or a single value as a one-item list.
+function asList(v) {
+  if (Array.isArray(v)) return v.map(String);
+  return v == null || v === '' ? [] : [String(v)];
 }
 
 async function copyToClipboard(text) {
@@ -464,5 +515,5 @@ function openLightbox(id) {
   footer.append(zoomIn, zoomOut, rot, reset);
   footer.style.cssText = 'display:flex; gap:8px';
 
-  openModal({ body: img, footer, className: 'lightbox' });
+  openModal({ body: img, footer, className: 'lightbox', label: 'Cover image' });
 }

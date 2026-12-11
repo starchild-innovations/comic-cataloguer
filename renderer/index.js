@@ -8,7 +8,7 @@ import { initShortcuts } from './components/shortcuts.js';
 import { initBulkBar, updateBulkBar } from './components/bulkbar.js';
 import { openSettingsDialog } from './components/settingsDialog.js';
 import { openDashboard } from './components/dashboard.js';
-import { getSettings, updateSettings, applyTheme, onSettingsChange } from './components/settings.js';
+import { getSettings, updateSettings, applyTheme, onSettingsChange, pricingModeParam } from './components/settings.js';
 
 const state = {
   items: [],
@@ -52,7 +52,8 @@ async function load({ append = false } = {}) {
 }
 
 function render() {
-  renderGrid(state.items, onSelect, onAction);
+  const filtered = !!state.q || Object.values(state.filters).some(Boolean);
+  renderGrid(state.items, onSelect, onAction, { filtered });
   renderFilterChips(state.filters, (key) => {
     delete state.filters[key];
     resetSelection();
@@ -78,7 +79,7 @@ async function onAction(action, id) {
     const t = toast('Pricing…', { progress: true });
     const settings = getSettings();
     // The server uses the comic's saved condition; the default is only a fallback.
-    const res = await API.price(id, { defaultRating: settings.defaultCondition || 7, mode: settings.pricingMode });
+    const res = await API.price(id, { defaultRating: settings.defaultCondition || 7, mode: pricingModeParam(settings) });
     t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
     await load();
   }

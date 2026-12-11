@@ -11,6 +11,7 @@ export function openSettingsDialog() {
   ]));
 
   body.appendChild(selectField('Pricing mode', 'pricingMode', s.pricingMode, [
+    { v: '', l: "App default (PRICE_HEURISTIC in .env, else Balanced)" },
     { v: 'conservative', l: 'Conservative' },
     { v: 'balanced', l: 'Balanced' },
     { v: 'aggressive', l: 'Aggressive' }
@@ -41,6 +42,7 @@ export function openSettingsDialog() {
     const patch = {
       theme: get('theme').value,
       pricingMode: get('pricingMode').value,
+      pricingModeChosen: !!get('pricingMode').value,
       autoEnrichOnImport: get('autoEnrichOnImport').checked,
       defaultCondition: clamp(Number(get('defaultCondition').value), 1, 10),
       pageSize: clamp(Number(get('pageSize').value), 10, 200)

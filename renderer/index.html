@@ -9,8 +9,8 @@
 <body>
   <div class="topbar">
     <div class="brand">📚 Comic Cataloguer</div>
-    <input id="globalSearch" class="search" placeholder="Search title / series / characters..." />
-    <select id="sortSelect" class="select-compact" title="Sort">
+    <input id="globalSearch" class="search" type="search" aria-label="Search comics" placeholder="Search title / series / characters..." />
+    <select id="sortSelect" class="select-compact" title="Sort" aria-label="Sort">
       <option value="recent">Newest</option>
       <option value="oldest">Oldest</option>
       <option value="priceDesc">Price ↓</option>
@@ -22,7 +22,7 @@
     <div class="top-actions">
       <button id="btnUpload">Add Comics (U)</button>
       <button id="btnDashboard" class="btn-secondary">Dashboard</button>
-      <button id="btnTheme" class="btn-secondary" title="Toggle theme">◐</button>
+      <button id="btnTheme" class="btn-secondary" title="Toggle theme" aria-label="Toggle theme">◐</button>
       <button id="btnSettings" class="btn-secondary">Settings</button>
     </div>
   </div>
@@ -36,7 +36,7 @@
       <div id="grid" class="grid"></div>
       <div id="gridSentinel" class="grid-sentinel"></div>
     </main>
-    <section class="drawer" id="drawer"></section>
+    <section class="drawer" id="drawer" aria-label="Comic details"></section>
   </div>
 
   <input type="file" id="fileInput" accept="image/*" multiple hidden />

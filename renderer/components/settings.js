@@ -3,10 +3,29 @@ const KEY = 'comicCataloguer.settings.v1';
 const DEFAULTS = {
   theme: 'dark',
   autoEnrichOnImport: false,
-  pricingMode: 'balanced',
+  // '' = use the app's PRICE_HEURISTIC (from .env); otherwise the mode the user picked.
+  pricingMode: '',
   defaultCondition: 7,
   pageSize: 60
 };
+export const PRICING_MODES = ['conservative', 'balanced', 'aggressive'];
+
+// Settings saved by earlier versions always held pricingMode 'balanced', the old
+// default, even if nobody chose it (any settings change saved it). Such a value
+// now means "use the app's default". A mode picked in this version is marked
+// pricingModeChosen, and Conservative or Aggressive could only have been chosen.
+export function normalizeSettings(saved) {
+  const s = { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
+  if (!PRICING_MODES.includes(s.pricingMode)) s.pricingMode = '';
+  if (s.pricingMode === 'balanced' && !s.pricingModeChosen) s.pricingMode = '';
+  return s;
+}
+
+// What to send with a price request: nothing unless the user picked a mode.
+export function pricingModeParam(settings) {
+  const m = settings && settings.pricingMode;
+  return PRICING_MODES.includes(m) ? m : undefined;
+}
 
 let cache = null;
 const listeners = new Set();
@@ -15,7 +34,7 @@ export function getSettings() {
   if (cache) return cache;
   try {
     const raw = localStorage.getItem(KEY);
-    cache = { ...DEFAULTS, ...(raw ? JSON.parse(raw) : {}) };
+    cache = normalizeSettings(raw ? JSON.parse(raw) : {});
   } catch {
     cache = { ...DEFAULTS };
   }

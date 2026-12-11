@@ -51,7 +51,9 @@ export function renderGrid(items, onSelect, onAction, opts = {}) {
     const empty = document.createElement('div');
     empty.className = 'muted';
     empty.style.padding = '40px';
-    empty.textContent = 'No comics yet — drop images here or click Add Comics.';
+    empty.textContent = opts.filtered
+      ? 'No comics match this search or these filters. Clear them to see your whole collection.'
+      : 'No comics yet — drop images here or click Add Comics.';
     gridEl.appendChild(empty);
     return;
   }
@@ -70,9 +72,12 @@ function buildCard(it, onSelect, onAction) {
   // checkbox (top-left)
   const cbWrap = document.createElement('label');
   cbWrap.className = 'checkbox-wrap';
+  const cardTitle = (it.enriched && it.enriched.title) || 'Untitled';
+  const cardName = [cardTitle, it.enriched?.issueNumber ? `#${it.enriched.issueNumber}` : ''].filter(Boolean).join(' ');
   const cb = document.createElement('input');
   cb.type = 'checkbox';
   cb.className = 'card-checkbox';
+  cb.setAttribute('aria-label', `Select ${cardName}`);
   cb.checked = selection.has(it._id);
   cb.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -84,7 +89,7 @@ function buildCard(it, onSelect, onAction) {
   // thumbnail
   const img = document.createElement('img');
   img.className = 'thumb';
-  img.alt = 'cover';
+  img.alt = '';
   img.loading = 'lazy';
   img.src = it._id ? `/api/file/${it._id}/thumb` : fallbackThumbDataURI();
   img.onerror = () => {
@@ -101,6 +106,7 @@ function buildCard(it, onSelect, onAction) {
     quickBtn('Del', 'delete', 'Move to trash (undoable)')
   );
   quick.querySelectorAll('button').forEach(btn => {
+    btn.setAttribute('aria-label', `${btn.textContent === 'Del' ? 'Delete' : btn.textContent} ${cardName}`);
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       onAction && onAction(btn.dataset.act, it._id);
@@ -112,9 +118,12 @@ function buildCard(it, onSelect, onAction) {
   const meta = document.createElement('div');
   meta.className = 'meta';
 
-  const title = document.createElement('div');
-  title.className = 'title';
-  title.textContent = (it.enriched && it.enriched.title) || 'Untitled';
+  // The title is a button, so a card opens with Tab + Enter as well as a click.
+  const title = document.createElement('button');
+  title.type = 'button';
+  title.className = 'title card-open';
+  title.textContent = cardTitle;
+  title.setAttribute('aria-label', `Open ${cardName}`);
   meta.appendChild(title);
 
   const seriesText = [

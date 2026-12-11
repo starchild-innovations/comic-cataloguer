@@ -43,8 +43,8 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 | `PORT` | no | `4310` | Port for the local server the app talks to. |
 | `OPENAI_MODEL_VISION` | no | `gpt-4o` | Model that reads cover photos. |
 | `OPENAI_MODEL_TEXT` | no | `gpt-4o-mini` | Model that estimates prices and writes listings. |
-| `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. |
-| `PRICE_HEURISTIC` | no | `balanced` | `conservative` (-10%), `balanced` or `aggressive` (+10%), applied to the AI's price estimate. |
+| `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. The count starts again at midnight UTC; a read that fails is not counted. |
+| `PRICE_HEURISTIC` | no | `balanced` | `conservative` (-10%), `balanced` or `aggressive` (+10%), applied to the AI's price estimate. The app's **Settings → Pricing mode** uses this unless you pick another mode there. |
 | `ENABLE_OCR` | no | `false` | Set to `true` to read cover text on your computer before calling OpenAI. |
 | `ALLOWED_HOSTS` | no | none | Extra host names the local server answers to. By default it answers only `localhost`, `127.0.0.1` and `[::1]`, and refuses uploads and changes sent from other sites. |
 | `IMAGE_DIR` | no | `./data/images` | Where imported photos and their resized copies are kept. |
@@ -54,10 +54,11 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 ## Notes
 - Images are stored in `./data/images/<_id>/` with `original`, `display`, and `thumb` derivatives.
 - Cover photos must be JPEG or PNG, up to 25 MB each. HEIC (the iPhone default) isn't supported: save those photos as JPEG first.
-- A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep it as a second copy. The very same image file is never imported twice.
+- A photo that looks like a comic you already have is skipped; choose **Import anyway** on the notice to keep it as a second copy. The very same image file is never imported twice: importing it again after deleting its comic brings that comic back. A new photo of a deleted comic is imported as a new comic.
 - Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them. Correcting which comic it is (title, series, issue, publisher or characters) hides the AI's summary of the old reading and removes its price, so price it again.
 - OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
-- OpenAI usage has a daily guard. Adjust `DAILY_ENRICH_LIMIT`.
+- OpenAI usage has a daily guard, which starts again at midnight UTC. Adjust `DAILY_ENRICH_LIMIT`.
+- `npm run backfill:hashes` adds the duplicate check to comics imported by older versions. It moves only exact copies of the same file to the trash and lists look-alike photos without changing them. Run `npm run backfill:hashes -- --dry-run` first to see what it would do.
 - Export selected items as a zip with their JSON data and thumbnail images.
 
 ## API (JSON envelopes)
@@ -67,7 +68,9 @@ All endpoints return `{ ok, data, error }`. See `server/routes/*`.
 - **U** – Upload dialog
 - **P** – Price (in drawer)
 - **S** – Save (in drawer)
-- **L** – Listing (drafts a sale listing; copy it with the buttons under it)
+- **L** – Listing (saves the drawer, then drafts a sale listing; copy it with the buttons under it)
+- **Esc** – Close a dialog, or the drawer (in a drawer field, the first Esc leaves the field)
+- **Tab** to a comic's title and press **Enter** to open it
 
 ## Testing
 ```bash
@@ -83,6 +86,7 @@ npm test
 ## Troubleshooting
 - **"Can't reach MongoDB" when the app starts:** MongoDB is not running, or `MONGODB_URI` in `.env` points somewhere else. Start MongoDB (for example `mongod`, or the MongoDB service on Windows), then open the app again.
 - **"MONGODB_URI is not set":** copy `.env.example` to `.env`.
+- **"Can't reach MongoDB" while you use the app:** MongoDB stopped. Start it again, then repeat what you were doing.
 - **"OPENAI_API_KEY is not set"** when you enrich, price or draft a listing: add your key to `.env`, then restart the app. Browsing your collection works without one.
 - **"Port 4310 is already in use":** Comic Cataloguer is probably open already. Close it, or set another `PORT` in `.env`.
 - **`npm run dev` shows "No server on port 4310":** read the server message above it in the terminal; it says what is wrong (most often MongoDB is not running).

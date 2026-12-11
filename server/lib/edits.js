@@ -66,3 +66,36 @@ export function mergeEdits(ai = {}, edits = {}) {
   }
   return merged;
 }
+
+// True when two sets of shown details describe the same comic.
+export function sameIdentity(a = {}, b = {}) {
+  return IDENTITY_FIELDS.every(f => norm(f, a?.[f]) === norm(f, b?.[f]));
+}
+
+// Applies a new AI reading of the cover to a comic (a Mongoose document or a
+// plain object with an `audit` array). Saved corrections still win unless
+// dropEdits is set. If the comic it now shows is a different one, its saved
+// price was for the old one and no longer counts (it stays in the history).
+export function applyReading(doc, reading, { dropEdits = false } = {}) {
+  const before = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  const prev = { ...(before.userEdits || {}) };
+  const shownBefore = before.enriched || {};
+  const notes = [];
+  let edits = diffEdits(prev, reading);
+  if (dropEdits && Object.keys(prev).length) {
+    notes.push({ field: 'userEdits', from: prev, to: {} });
+    edits = {};
+  }
+  const shown = mergeEdits(reading, edits);
+  doc.aiEnriched = reading;
+  doc.userEdits = edits;
+  doc.enriched = shown;
+  if (doc.status === 'new') doc.status = 'enriched';
+  if (before.latestPriceSuggested != null && !sameIdentity(shownBefore, shown)) {
+    notes.push({ field: 'latestPriceSuggested', from: before.latestPriceSuggested, to: null });
+    doc.latestPriceSuggested = undefined;
+    if (doc.status === 'priced') doc.status = 'enriched';
+  }
+  for (const n of notes) doc.audit.push({ at: new Date(), ...n });
+  return doc;
+}

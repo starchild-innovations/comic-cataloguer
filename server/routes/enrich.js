@@ -2,48 +2,52 @@ import { Router } from 'express';
 import Comic from '../models/Comic.js';
 import { maybeOCR } from '../lib/ocr.js';
 import { visionEnrich } from '../lib/openai.js';
-import { canEnrich, incEnrich } from '../lib/limits.js';
-import { diffEdits, mergeEdits } from '../lib/edits.js';
+import { reserveEnrich, releaseEnrich } from '../lib/limits.js';
+import { applyReading } from '../lib/edits.js';
 
 const router = Router();
 
 router.post('/enrich/:id', async (req, res, next) => {
+  let reserved = false;
   try {
     const { id } = req.params;
     const { hint, dropEdits } = req.body || {};
 
-    const quota = await canEnrich();
-    if (!quota.allowed) return res.status(429).json({ ok: false, error: 'Daily enrich limit reached' });
-
     const doc = await Comic.findById(id);
     if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
 
+    // Count this cover read before calling OpenAI, so parallel reads can't pass the limit.
+    const quota = await reserveEnrich();
+    if (!quota.allowed) return res.status(429).json({ ok: false, error: 'Daily enrich limit reached. It resets at midnight UTC (DAILY_ENRICH_LIMIT in .env).' });
+    reserved = true;
+
     console.log('[ENRICH] id:', id);
     const ocrText = await maybeOCR(doc.files.displayPath);
-    console.log('[ENRICH] ocr length:', (ocrText || '').length, 'hint:', hint ? hint.slice(0,120) : '');
+    console.log('[ENRICH] ocr length:', (ocrText || '').length, 'hint:', hint ? String(hint).slice(0,120) : '');
 
     const enriched = await visionEnrich({ displayPath: doc.files.displayPath, ocrText, userHint: hint });
     console.log('[ENRICH] parsed result:', enriched);
 
-    if (!enriched) return res.status(502).json({ ok: false, error: 'Reading the cover failed: the model returned nothing usable. Try again.' });
-
-    doc.rawOcrText = ocrText || null;
-    // The user's saved corrections still win, unless they chose to replace them.
-    const prev = doc.toObject().userEdits || {};
-    let edits = diffEdits(prev, enriched);
-    if (dropEdits === true && Object.keys(prev).length) {
-      doc.audit.push({ at: new Date(), field: 'userEdits', from: prev, to: {} });
-      edits = {};
+    if (!enriched) {
+      await releaseEnrich();
+      reserved = false;
+      return res.status(502).json({ ok: false, error: 'Reading the cover failed: the model returned nothing usable. Try again.' });
     }
-    doc.aiEnriched = enriched;
-    doc.userEdits = edits;
-    doc.enriched = mergeEdits(enriched, edits);
-    if (doc.status === 'new') doc.status = 'enriched';
-    await doc.save();
-    await incEnrich();
 
-    res.json({ ok: true, data: doc });
-  } catch (e) { next(e); }
+    // The read can take a while: apply it to the comic as it is now, so a correction
+    // saved meanwhile is kept.
+    const fresh = await Comic.findById(id);
+    if (!fresh) return res.status(404).json({ ok: false, error: 'Not found' });
+    fresh.rawOcrText = ocrText || null;
+    applyReading(fresh, enriched, { dropEdits: dropEdits === true });
+    await fresh.save();
+    reserved = false;
+
+    res.json({ ok: true, data: fresh });
+  } catch (e) {
+    if (reserved) { try { await releaseEnrich(); } catch {} }
+    next(e);
+  }
 });
 
 export default router;

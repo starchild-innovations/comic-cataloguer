@@ -6,7 +6,7 @@ import { findDuplicate } from '../server/lib/duplicates.js';
 function collection(docs) {
   return {
     findOne: async (q) => docs.find(d => d.fileHash === q.fileHash) || null,
-    find: () => ({ lean: async () => docs.filter(d => d.imageHash) }),
+    find: (q) => ({ lean: async () => docs.filter(d => d.imageHash && (!q || q.deletedAt !== null || !d.deletedAt)) }),
     findById: async (id) => docs.find(d => d._id === id) || null
   };
 }
@@ -34,4 +34,15 @@ test('a different cover matches nothing', async () => {
   const Comic = collection([spidey]);
   assert.strictEqual(await findDuplicate(Comic, { fileHash: 'ccc', imageHash: '0000ffff0000ffff', allowSimilar: false }), null);
   assert.strictEqual(await findDuplicate(Comic, { fileHash: 'ccc', imageHash: null, allowSimilar: false }), null);
+});
+
+test('a new photo of a deleted comic is not matched to it; only the very same file is', async () => {
+  const deleted = { ...spidey, deletedAt: new Date() };
+  const Comic = collection([deleted]);
+  // A re-shot photo (one bit apart) imports as a new comic instead of bringing back the old one.
+  assert.strictEqual(await findDuplicate(Comic, { fileHash: 'bbb', imageHash: 'ffff0000ffff0001', allowSimilar: false }), null);
+  // The very same file still finds it, so the upload can restore it.
+  const exact = await findDuplicate(Comic, { fileHash: 'aaa', imageHash: deleted.imageHash, allowSimilar: false });
+  assert.strictEqual(exact.kind, 'fileHash');
+  assert.strictEqual(exact.doc._id, 'c1');
 });

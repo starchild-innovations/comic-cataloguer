@@ -1,8 +1,11 @@
 // One-shot backfill: compute fileHash + imageHash for any Comic that doesn't have them.
-// Usage: node scripts/backfill-hashes.js
+// Usage: npm run backfill:hashes [-- --dry-run]
 //
-// fileHash (SHA-256) catches byte-identical re-imports.
-// imageHash (perceptual dHash) catches re-encoded / resized copies of the same cover.
+// fileHash (SHA-256) catches byte-identical re-imports. A comic whose file is the very
+// same file as a comic still in the collection is moved to the trash (restorable).
+// imageHash (perceptual dHash) is only used to list look-alike photos: two different
+// comics can look alike (same cover layout), so nothing is removed for a look-alike.
+// --dry-run changes nothing and prints what would change.
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -14,13 +17,21 @@ import { computeImageHash, hammingDistance, SIMILAR_THRESHOLD } from '../server/
 
 dotenv.config();
 
+const DRY_RUN = process.argv.slice(2).includes('--dry-run');
+
 if (!process.env.MONGODB_URI) {
-  console.error('MONGODB_URI not set');
+  console.error('MONGODB_URI is not set. Copy .env.example to .env first.');
   process.exit(1);
 }
 
-await mongoose.connect(process.env.MONGODB_URI);
-console.log('Connected to MongoDB');
+try {
+  await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+} catch {
+  const shown = String(process.env.MONGODB_URI).replace(/\/\/[^@/]+@/, '//'); // hide any password
+  console.error(`Can't reach MongoDB at ${shown}. Start MongoDB (or check MONGODB_URI in .env), then try again.`);
+  process.exit(1);
+}
+console.log(`Connected to MongoDB${DRY_RUN ? ' (dry run: nothing will be changed)' : ''}`);
 
 function hashFile(p) {
   return new Promise((resolve, reject) => {
@@ -57,14 +68,14 @@ const docs = await Comic.find({
 
 console.log(`Found ${docs.length} doc(s) needing hash backfill`);
 
-let hashed = 0, skipped = 0, dedupedSoft = 0;
-const fileHashSeen = new Map();   // fileHash -> earliest doc id
-const imageHashes = [];           // [{ id, hash }]
+let hashed = 0, skipped = 0, dedupedSoft = 0, lookAlikes = 0;
+const fileHashSeen = new Map();   // fileHash -> id of a comic still in the collection
+const imageHashes = [];           // [{ id, hash }] of comics still in the collection
 
-// Pre-load already-hashed docs so backfill dedups against them too
+// Compare against comics already hashed too, but only ones not in the trash.
 const prior = await Comic.find(
-  { $or: [{ fileHash: { $exists: true, $ne: null } }, { imageHash: { $exists: true, $ne: null } }] },
-  { fileHash: 1, imageHash: 1, deletedAt: 1 }
+  { deletedAt: null, $or: [{ fileHash: { $exists: true, $ne: null } }, { imageHash: { $exists: true, $ne: null } }] },
+  { fileHash: 1, imageHash: 1 }
 ).lean();
 prior.forEach(p => {
   if (p.fileHash) fileHashSeen.set(p.fileHash, String(p._id));
@@ -97,37 +108,55 @@ for (const doc of docs) {
     }
   }
 
-  // Find best match in already-seen
-  let dupeOf = fileHashSeen.get(fileHash);
-  if (!dupeOf && imageHash) {
-    let bestDist = Infinity, bestId = null;
-    for (const { id, hash } of imageHashes) {
-      if (id === String(doc._id)) continue;
-      const d = hammingDistance(imageHash, hash);
-      if (d < bestDist) { bestDist = d; bestId = id; }
-    }
-    if (bestId && bestDist <= SIMILAR_THRESHOLD) dupeOf = bestId;
-  }
+  const id = String(doc._id);
+  const live = !doc.deletedAt;
 
-  if (dupeOf && dupeOf !== String(doc._id)) {
-    doc.fileHash = fileHash;
-    if (imageHash) doc.imageHash = imageHash;
-    if (!doc.deletedAt) doc.deletedAt = new Date();
-    await doc.save();
+  // The very same file as a comic still in the collection: an exact duplicate.
+  const sameFileAs = fileHashSeen.get(fileHash);
+  if (live && sameFileAs && sameFileAs !== id) {
+    console.log(`${DRY_RUN ? 'Would move' : 'Moving'} ${id} to the trash: the same file as ${sameFileAs}`);
+    if (!DRY_RUN) {
+      doc.fileHash = fileHash;
+      if (imageHash) doc.imageHash = imageHash;
+      doc.deletedAt = new Date();
+      await doc.save();
+    }
     dedupedSoft++;
     continue;
   }
 
-  doc.fileHash = fileHash;
-  if (imageHash) doc.imageHash = imageHash;
-  await doc.save();
-  fileHashSeen.set(fileHash, String(doc._id));
-  if (imageHash) imageHashes.push({ id: String(doc._id), hash: imageHash });
+  // A look-alike photo is listed only: it may be a different comic with the same cover layout.
+  if (live && imageHash) {
+    let bestDist = Infinity, bestId = null;
+    for (const { id: otherId, hash } of imageHashes) {
+      if (otherId === id) continue;
+      const d = hammingDistance(imageHash, hash);
+      if (d < bestDist) { bestDist = d; bestId = otherId; }
+    }
+    if (bestId && bestDist <= SIMILAR_THRESHOLD) {
+      console.log(`Look-alike (kept): ${id} looks like ${bestId} (distance ${bestDist})`);
+      lookAlikes++;
+    }
+  }
+
+  if (DRY_RUN) {
+    console.log(`Would add hashes to ${id}`);
+  } else {
+    doc.fileHash = fileHash;
+    if (imageHash) doc.imageHash = imageHash;
+    await doc.save();
+  }
+  if (live) {
+    fileHashSeen.set(fileHash, id);
+    if (imageHash) imageHashes.push({ id, hash: imageHash });
+  }
   hashed++;
 }
 
-console.log(`Hashed: ${hashed}`);
-console.log(`Soft-deleted as duplicates: ${dedupedSoft}`);
+const would = DRY_RUN ? ' (dry run, not changed)' : '';
+console.log(`Hashed: ${hashed}${would}`);
+console.log(`Moved to the trash as exact duplicates: ${dedupedSoft}${would}`);
+console.log(`Look-alikes listed (kept): ${lookAlikes}`);
 console.log(`Skipped (no readable image): ${skipped}`);
 
 await mongoose.disconnect();

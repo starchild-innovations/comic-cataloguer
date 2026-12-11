@@ -4,8 +4,11 @@ import { hammingDistance, SIMILAR_THRESHOLD } from './imageHash.js';
 //   kind 'fileHash'        = the very same file, byte for byte. It is never imported
 //                            twice, so it is reported as an exact duplicate and
 //                            "Import anyway" is not offered for it.
-//   kind 'perceptual(d=N)' = a look-alike photo, skipped unless the user chose
-//                            "Import anyway" (allowSimilar).
+//   kind 'perceptual(d=N)' = a look-alike photo of a comic still in the collection,
+//                            skipped unless the user chose "Import anyway" (allowSimilar).
+// Only the very same file brings a deleted comic back. A new photo of a deleted
+// comic (often a re-shoot of a blurry one) is imported as a new comic, so the
+// new photo is kept.
 export async function findDuplicate(Comic, { fileHash, imageHash, allowSimilar = false }) {
   const exact = fileHash ? await Comic.findOne({ fileHash }) : null;
   if (exact) return { doc: exact, kind: 'fileHash' };
@@ -13,7 +16,7 @@ export async function findDuplicate(Comic, { fileHash, imageHash, allowSimilar =
 
   // Best-effort and non-atomic: the upsert by fileHash that follows is the atomic guard.
   const candidates = await Comic.find(
-    { imageHash: { $exists: true, $ne: null } },
+    { imageHash: { $exists: true, $ne: null }, deletedAt: null },
     { imageHash: 1, deletedAt: 1 }
   ).lean();
   let best = null, bestDist = Infinity;

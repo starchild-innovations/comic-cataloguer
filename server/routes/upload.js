@@ -146,6 +146,8 @@ router.post('/upload', (req, res, next) => {
         errors
       });
     } catch (e) {
+      // Don't leave the uploaded files in data/tmp (for example when MongoDB stopped).
+      for (const f of Array.isArray(req.files) ? req.files : []) await safeUnlink(f.path);
       next(e);
     }
   });

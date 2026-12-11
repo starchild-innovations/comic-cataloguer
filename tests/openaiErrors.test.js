@@ -20,3 +20,33 @@ test('a reply without a price is no price, not $12', () => {
   assert.strictEqual(normalizePriceJSON({ low: 10, high: 30 }).suggested, 20);
   assert.strictEqual(normalizePriceJSON({ suggested: '45' }).suggested, 45);
 });
+
+test('a refusal from either API is found, and an ordinary answer is not one', async () => {
+  const { refusalOf } = await import('../server/lib/openai.js');
+  const responses = { output: [{ type: 'message', content: [{ type: 'refusal', refusal: "I can't help with that." }] }] };
+  assert.strictEqual(refusalOf(responses), "I can't help with that.");
+  const chat = { choices: [{ message: { content: null, refusal: 'No.' } }] };
+  assert.strictEqual(refusalOf(chat), 'No.');
+  assert.strictEqual(refusalOf({ output: [{ type: 'message', content: [{ type: 'output_text', text: '{}' }] }] }), null);
+  assert.strictEqual(refusalOf({ choices: [{ message: { content: '{"suggested":1}' } }] }), null);
+  assert.strictEqual(refusalOf(undefined), null);
+});
+
+test('a listing reply in the wrong shape is tidied, not shown broken', async () => {
+  const { normalizeListingJSON } = await import('../server/lib/openai.js');
+  assert.deepStrictEqual(
+    normalizeListingJSON({ title: 'ASM 300', bullets: 'First Venom', hashtags: '#venom #spiderman' }),
+    { title: 'ASM 300', bullets: ['First Venom'], hashtags: ['#venom', '#spiderman'] });
+  assert.deepStrictEqual(
+    normalizeListingJSON({ title: 'X', bullets: ['- a', 2, null, ''], hashtags: null }),
+    { title: 'X', bullets: ['a', '2'], hashtags: [] });
+  assert.strictEqual(normalizeListingJSON(null), null);
+  assert.strictEqual(normalizeListingJSON(['a']), null);
+  assert.strictEqual(normalizeListingJSON({ hashtags: ['#x'] }), null);
+});
+
+test('no answer from OpenAI is described in plain words', async () => {
+  const { APIConnectionTimeoutError, APIConnectionError } = await import('openai');
+  assert.match(describeOpenAIError(new APIConnectionTimeoutError()), /did not answer in time/);
+  assert.match(describeOpenAIError(new APIConnectionError({ message: 'Connection error.' })), /Could not reach OpenAI/);
+});

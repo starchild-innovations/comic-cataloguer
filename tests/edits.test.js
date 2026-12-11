@@ -108,3 +108,58 @@ test('a malformed comic id is a 400 with a plain message, not a 500', () => {
   assert.strictEqual(status, 400);
   assert.match(body.error, /not valid/);
 });
+
+test('a new reading that shows a different comic drops the old price; corrections saved meanwhile are kept', async () => {
+  const { applyReading } = await import('../server/lib/edits.js');
+  const batman = { title: 'Batman', series: 'Batman', issueNumber: '423', publisher: 'DC Comics', primaryCharacters: ['Batman'] };
+  const comic = () => ({
+    status: 'priced', latestPriceSuggested: 400, audit: [],
+    aiEnriched: ai, userEdits: { ...batman }, enriched: mergeEdits(ai, batman)
+  });
+
+  // Re-enrich replacing the corrections: it is Spider-Man again, so the Batman price goes.
+  const replaced = applyReading(comic(), ai, { dropEdits: true });
+  assert.strictEqual(replaced.enriched.title, 'The Amazing Spider-Man');
+  assert.deepStrictEqual(replaced.userEdits, {});
+  assert.strictEqual(replaced.latestPriceSuggested, undefined);
+  assert.strictEqual(replaced.status, 'enriched');
+  assert.deepStrictEqual(replaced.audit.map(a => a.field), ['userEdits', 'latestPriceSuggested']);
+
+  // A plain re-enrich keeps the corrections, so it is still Batman and the price stands.
+  const kept = applyReading(comic(), ai);
+  assert.strictEqual(kept.enriched.title, 'Batman');
+  assert.strictEqual(kept.latestPriceSuggested, 400);
+  assert.strictEqual(kept.status, 'priced');
+
+  // No corrections, and the AI now reads another comic: the price goes.
+  const plain = { status: 'priced', latestPriceSuggested: 50, audit: [], aiEnriched: ai, userEdits: {}, enriched: { ...ai } };
+  applyReading(plain, { ...ai, title: 'Batman', series: 'Batman', issueNumber: '423', publisher: 'DC Comics', primaryCharacters: ['Batman'] });
+  assert.strictEqual(plain.latestPriceSuggested, undefined);
+
+  // The same comic read again (only the summary differs) keeps its price.
+  const same = { status: 'priced', latestPriceSuggested: 50, audit: [], aiEnriched: ai, userEdits: {}, enriched: { ...ai } };
+  applyReading(same, { ...ai, summary: 'Venom, fully.' });
+  assert.strictEqual(same.latestPriceSuggested, 50);
+  assert.strictEqual(same.status, 'priced');
+
+  // A new comic is marked enriched.
+  const fresh = { status: 'new', audit: [], userEdits: {}, enriched: {} };
+  applyReading(fresh, ai);
+  assert.strictEqual(fresh.status, 'enriched');
+});
+
+test('database-unreachable errors get the plain MongoDB message', async () => {
+  const { isDatabaseUnreachable, DB_UNREACHABLE } = await import('../server/middleware/error.js');
+  const named = (name, message = 'connect ECONNREFUSED 127.0.0.1:27017') => Object.assign(new Error(message), { name });
+  assert.strictEqual(isDatabaseUnreachable(named('MongoServerSelectionError')), true);
+  assert.strictEqual(isDatabaseUnreachable(named('MongoNetworkError')), true);
+  assert.strictEqual(isDatabaseUnreachable(named('MongooseError', 'Operation `comics.find()` buffering timed out after 10000ms')), true);
+  assert.strictEqual(isDatabaseUnreachable(named('MongooseError', 'something else')), false);
+  assert.strictEqual(isDatabaseUnreachable(new Error('connect ECONNREFUSED')), false);
+  let status, body;
+  const res = { status(s) { status = s; return this; }, json(b) { body = b; return this; } };
+  errorMiddleware(named('MongoServerSelectionError'), {}, res, () => {});
+  assert.strictEqual(status, 503);
+  assert.strictEqual(body.error, DB_UNREACHABLE);
+  assert.doesNotMatch(body.error, /ECONNREFUSED/);
+});

@@ -2,6 +2,8 @@ import OpenAI from 'openai';
 import fs from 'node:fs/promises';
 import 'dotenv/config';
 
+export const OPENAI_TIMEOUT_MS = 90_000;
+
 // Made on first use, so the app starts (and shows your collection) without a key.
 let cachedClient = null;
 export function getClient() {
@@ -11,8 +13,30 @@ export function getClient() {
     err.status = 503;
     throw err;
   }
-  cachedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  // A reply that never comes ends in about three minutes at most (two tries of 90 s),
+  // not the SDK's default of 10 minutes for each of three tries.
+  cachedClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: OPENAI_TIMEOUT_MS, maxRetries: 1 });
   return cachedClient;
+}
+
+// An answer the model declined to give, from either API: a Responses API
+// `refusal` part or a Chat Completions `message.refusal`.
+export function refusalOf(resp) {
+  const chat = resp?.choices?.[0]?.message?.refusal;
+  if (chat) return String(chat);
+  for (const item of Array.isArray(resp?.output) ? resp.output : []) {
+    for (const part of Array.isArray(item?.content) ? item.content : []) {
+      if (part?.type === 'refusal') return String(part.refusal || 'refused');
+    }
+  }
+  return null;
+}
+
+// OpenAI answered, but declined. Reported as a failure (nothing is saved), in plain words.
+function declined(what, refusal) {
+  const err = new Error(`OpenAI declined to ${what}${refusal ? ` ("${trim(refusal, 160)}")` : ''}. Nothing was changed.`);
+  err.status = 502;
+  return err;
 }
 
 // Toggle verbose logs
@@ -92,6 +116,23 @@ export function normalizePriceJSON(obj) {
   return obj;
 }
 
+/** A listing draft as { title, bullets: [string], hashtags: [string] }, or null if there is nothing to show. */
+export function normalizeListingJSON(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const list = (v, splitter) => {
+    if (Array.isArray(v)) return v.map(s => String(s ?? '').trim()).filter(Boolean);
+    if (typeof v === 'string') return v.split(splitter).map(s => s.trim()).filter(Boolean);
+    return [];
+  };
+  const out = {
+    title: typeof obj.title === 'string' ? obj.title.trim() : (obj.title == null ? '' : String(obj.title)),
+    bullets: list(obj.bullets, /\r?\n/).map(s => s.replace(/^[-*•]\s*/, '')),
+    hashtags: list(obj.hashtags, /[\s,]+/)
+  };
+  if (!out.title && !out.bullets.length) return null;
+  return out;
+}
+
 export function getModels(){
   const m = {
     vision: process.env.OPENAI_MODEL_VISION || 'gpt-4o',
@@ -158,17 +199,22 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
     }
   }
 
-  const raw = resp?.output_text || JSON.stringify(resp);
+  const refusal = refusalOf(resp);
+  if (refusal) throw declined('read this cover', refusal);
+  // Only the model's text is read as the cover's details, never the response itself.
+  const raw = typeof resp?.output_text === 'string' ? resp.output_text : '';
   log('visionEnrich → raw output_text:', trim(raw));
   log('visionEnrich → meta:', { id: resp?.id, model: resp?.model, timeMs: Date.now() - t0 });
+  if (!raw.trim()) return null;
 
   try {
     // strip any code fences just in case
     const jsonStr = extractJSONBlock(raw);
     const parsed = jsonStr ? JSON.parse(jsonStr) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
 
     // light normalization to avoid nulls/shape mismatches
-    const norm = parsed || {};
+    const norm = parsed;
     if (!Array.isArray(norm.primaryCharacters)) norm.primaryCharacters = norm.primaryCharacters ? [String(norm.primaryCharacters)] : [];
     if (!norm.variant || typeof norm.variant !== 'object') norm.variant = { isVariant: false, label: '' };
     if (norm.variant.label == null) norm.variant.label = '';
@@ -221,6 +267,8 @@ export async function priceWithLLM({ meta, condition, heuristicNotes }){
     throw e;
   }
 
+  const refusal = refusalOf(resp);
+  if (refusal) throw declined('price this comic', refusal);
   const choice = resp?.choices?.[0]?.message?.content || '';
   log('priceWithLLM → raw message:', trim(choice));
   log('priceWithLLM → usage:', resp?.usage);
@@ -265,6 +313,8 @@ export async function listingWithLLM(meta){
     throw e;
   }
 
+  const refusal = refusalOf(resp);
+  if (refusal) throw declined('draft this listing', refusal);
   const choice = resp?.choices?.[0]?.message?.content || '';
   log('listingWithLLM → raw message:', trim(choice));
   log('listingWithLLM → usage:', resp?.usage);
@@ -274,7 +324,7 @@ export async function listingWithLLM(meta){
     const jsonStr = extractJSONBlock(choice);
     const parsed = jsonStr ? JSON.parse(jsonStr) : null;
     log('listingWithLLM → parsed JSON:', parsed);
-    return parsed;
+    return normalizeListingJSON(parsed);
   } catch (e) {
     log('listingWithLLM → parse error. Returning null.', e?.message || e);
     return null;

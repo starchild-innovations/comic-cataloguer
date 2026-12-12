@@ -3,6 +3,7 @@ import { initUploader } from './components/uploader.js';
 import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection } from './components/grid.js';
 import { initDrawer } from './components/drawer.js';
 import { initFilters, renderFilterChips } from './components/filters.js';
+import { createListLoader } from './components/listLoader.js';
 import { toast } from './components/toasts.js';
 import { initShortcuts } from './components/shortcuts.js';
 import { initBulkBar, updateBulkBar } from './components/bulkbar.js';
@@ -12,44 +13,33 @@ import { getSettings, updateSettings, applyTheme, onSettingsChange, pricingModeP
 
 const state = {
   items: [],
-  page: 1,
   q: '',
   sort: 'recent',
   filters: {},
   selected: null,
-  loading: false,
-  hasMore: true,
 };
 
 applyTheme(getSettings().theme);
 onSettingsChange(s => applyTheme(s.theme));
 
-async function load({ append = false } = {}) {
-  if (state.loading) return;
-  state.loading = true;
-  if (!append) {
-    state.page = 1;
-    state.hasMore = true;
-    showSkeletons(getSettings().pageSize > 24 ? 12 : 6);
+const list = createListLoader({
+  fetchPage: async (page) => {
+    const limit = getSettings().pageSize || 60;
+    const res = await API.listComics({ q: state.q, page, limit, sort: state.sort, ...state.filters });
+    return { ...res, hasMore: !!res.ok && res.data.length === Number(limit) };
+  },
+  onStart: () => showSkeletons(getSettings().pageSize > 24 ? 12 : 6),
+  onResult: (data, { append }) => {
+    state.items = append ? state.items.concat(data) : data;
+    if (append) renderGrid(data, onSelect, onAction, { append: true });
+    else render();
+  },
+  onError: ({ append }) => {
+    if (!append) toast('Could not load your collection. Check that the app is still running, then try again.', { sticky: true });
   }
-  const params = {
-    q: state.q,
-    page: state.page,
-    limit: getSettings().pageSize || 60,
-    sort: state.sort,
-    ...state.filters
-  };
-  const res = await API.listComics(params);
-  if (res.ok) {
-    if (append) state.items = state.items.concat(res.data);
-    else state.items = res.data;
-    state.hasMore = res.data.length === Number(params.limit);
-    render();
-  } else {
-    toast('Could not load your collection. Check that the app is still running, then try again.', { sticky: true });
-  }
-  state.loading = false;
-}
+});
+
+function load() { return list.reload(); }
 
 function render() {
   const filtered = !!state.q || Object.values(state.filters).some(Boolean);
@@ -154,25 +144,8 @@ initShortcuts({
 
 // Infinite scroll via IntersectionObserver
 const sentinel = document.getElementById('gridSentinel');
-const io = new IntersectionObserver(async (entries) => {
-  if (entries[0].isIntersecting && state.hasMore && !state.loading && state.items.length) {
-    state.page += 1;
-    state.loading = true;
-    const params = {
-      q: state.q,
-      page: state.page,
-      limit: getSettings().pageSize || 60,
-      sort: state.sort,
-      ...state.filters
-    };
-    const res = await API.listComics(params);
-    if (res.ok) {
-      state.items = state.items.concat(res.data);
-      state.hasMore = res.data.length === Number(params.limit);
-      renderGrid(res.data, onSelect, onAction, { append: true });
-    }
-    state.loading = false;
-  }
+const io = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && state.items.length) list.more();
 }, { rootMargin: '200px' });
 io.observe(sentinel);
 

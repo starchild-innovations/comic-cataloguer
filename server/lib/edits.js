@@ -72,6 +72,17 @@ export function sameIdentity(a = {}, b = {}) {
   return IDENTITY_FIELDS.every(f => norm(f, a?.[f]) === norm(f, b?.[f]));
 }
 
+// True when the details name a comic at all. Without a title or a series there is
+// nothing to price or describe: the model would only make something up.
+export function hasIdentity(details = {}) {
+  return !!(norm('title', details?.title) || norm('series', details?.series));
+}
+
+// A query that matches a comic only while it still shows exactly these details.
+export function identityFilter(details = {}) {
+  return Object.fromEntries(IDENTITY_FIELDS.map(f => [`enriched.${f}`, details?.[f] ?? null]));
+}
+
 // Applies a new AI reading of the cover to a comic (a Mongoose document or a
 // plain object with an `audit` array). Saved corrections still win unless
 // dropEdits is set. If the comic it now shows is a different one, its saved

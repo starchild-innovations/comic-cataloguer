@@ -1,6 +1,7 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
+import { bulkPriceSummary } from './messages.js';
 
 let barEl;
 let getIds = () => [];
@@ -93,16 +94,18 @@ async function bulkPrice() {
   const defaultRating = settings.defaultCondition || 7;
   const mode = pricingModeParam(settings);
   const t = toast(`Pricing 0/${ids.length}…`, { progress: true });
-  let done = 0, failed = 0, firstError = '';
+  let done = 0, skipped = 0, failed = 0, firstError = '';
   for (const id of ids) {
     try {
       const r = await API.price(id, { defaultRating, mode });
-      if (!r.ok) { failed++; firstError = firstError || r.error; }
+      if (r.code === 'NO_IDENTITY') skipped++;
+      else if (!r.ok) { failed++; firstError = firstError || r.error; }
     } catch (e) { failed++; firstError = firstError || (e && e.message); }
     done++;
     t.update(done / ids.length);
   }
-  t.done(`Priced ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
+  const priced = done - skipped - failed;
+  t.done(bulkPriceSummary({ total: ids.length, priced, skipped, failed, firstError }), { sticky: skipped + failed > 0 });
   onChanged();
 }
 

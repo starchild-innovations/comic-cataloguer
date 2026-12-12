@@ -2,6 +2,7 @@ import * as API from './api.js';
 import { toast } from './toasts.js';
 import { openModal, isModalOpen } from './modal.js';
 import { getSettings, pricingModeParam } from './settings.js';
+import { PRICE_OUTDATED } from './messages.js';
 
 let currentId = null;
 let currentOnUpdated = null;
@@ -345,8 +346,8 @@ function buildPricingSection(pricing, hasCurrentPrice = true) {
   }
 
   if (!hasCurrentPrice) {
-    // The earlier estimates were for the comic before it was corrected.
-    section.appendChild(el('span', { class: 'muted' }, 'No price since you corrected which comic this is. Use Price to get a new estimate.'));
+    // A correction or a new reading changed which comic this is.
+    section.appendChild(el('span', { class: 'muted' }, PRICE_OUTDATED));
     return section;
   }
 

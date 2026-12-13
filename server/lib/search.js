@@ -1,18 +1,91 @@
-// Splits a search box entry for MongoDB text search.
-// MongoDB finds nothing for a search made only of exclusions ("-venom"), so
-// those are returned separately: the route finds what each one matches and
-// leaves those comics out of everything else.
-//   'spider -venom'  -> { text: 'spider -venom', exclude: [] }
-//   '-venom'         -> { text: null, exclude: ['venom'] }
-//   '-"first venom"' -> { text: null, exclude: ['"first venom"'] }
+// Turns a search box entry into a MongoDB filter.
+//
+// Words go to MongoDB text search as typed (whole words, any of them, and
+// "exact phrases"). Text search alone can't find part of a word or an issue
+// number, so on top of it:
+//   - words also match the start of a word in the title, series, characters or
+//     tags, when every typed word does ("bat ye" finds "Batman: Year One")
+//   - a number has to match: the issue number, a number in the title, series,
+//     characters or tags, or the year on the cover ("batman 423", "x-men 2099")
+//   - a word or number after a dash leaves out the comics it matches
+const FIELDS = ['title', 'series', 'primaryCharacters'].map(f => `enriched.${f}`).concat('tags');
+const STOP = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+const NUMBER_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const NUMBER = /^#?(\d[\p{L}\p{N}]*(?:[./]\d+)?)$/u;
+const START = '(?<![\\p{L}\\p{N}])';
+const END = '(?![\\p{L}\\p{N}])';
+
+//   'spider -venom' -> { words: ['spider'], phrases: [], numbers: [], exclude: ['venom'] }
+//   'batman #423'   -> { words: ['batman'], phrases: [], numbers: [{ value: '423', after: 'batman' }], exclude: [] }
 export function parseSearch(q) {
-  const s = String(q ?? '').trim();
-  if (!s) return { text: null, exclude: [] };
-  const tokens = s.match(/-?"[^"]*"?|\S+/g) || [];
-  const positive = tokens.filter(t => !t.startsWith('-') && t.replace(/"/g, '').trim());
-  if (positive.length) return { text: s, exclude: [] };
-  const exclude = tokens
-    .map(t => t.slice(1))
-    .filter(t => t.replace(/"/g, '').trim());
-  return { text: null, exclude };
+  const out = { words: [], phrases: [], numbers: [], exclude: [] };
+  const tokens = String(q ?? '').replace(/\0/g, '').match(/-?"[^"]*"?|\S+/g) || [];
+  let previous = null;
+  for (const token of tokens) {
+    const excluded = token.startsWith('-');
+    const term = excluded ? token.slice(1) : token;
+    if (!term.replace(/"/g, '').trim()) continue;
+    const number = NUMBER.exec(term)?.[1];
+    if (excluded) out.exclude.push(term);
+    else if (term.startsWith('"')) out.phrases.push(term);
+    else if (number) {
+      // "batman issue 423": the word only introduces the number.
+      if (previous && /^(issue|number|no\.?)$/i.test(previous)) out.words.pop();
+      out.numbers.push({ value: number, after: previous });
+    } else out.words.push(term);
+    previous = excluded || number || term.startsWith('"') ? null : term;
+  }
+  return out;
+}
+
+// `findText(search)` returns the ids that MongoDB text search finds.
+// Returns the conditions a comic must all meet.
+export async function searchConditions(q, findText) {
+  const { words, phrases, numbers, exclude } = parseSearch(q);
+  const all = [];
+
+  if (phrases.length) {
+    all.push({ _id: { $in: await findText([...phrases, ...words].join(' ')) } });
+  } else if (words.length) {
+    const any = [{ _id: { $in: await findText(words.join(' ')) } }];
+    const typed = words.filter(w => /[\p{L}\p{N}]/u.test(w));
+    const main = typed.filter(w => !STOP.has(w.toLowerCase()));
+    const starts = main.length ? main : typed;
+    if (starts.length) any.push({ $and: starts.map(w => inFields(START + escapeRegex(w))) });
+    all.push({ $or: any });
+  }
+  for (const n of numbers) all.push(numberCondition(n));
+
+  for (const term of exclude) {
+    all.push({ _id: { $nin: await findText(term) } });
+    const number = NUMBER.exec(term)?.[1];
+    if (number) all.push({ $nor: [numberCondition({ value: number })] });
+  }
+  return all;
+}
+
+function numberCondition({ value, after }) {
+  const digits = escapeRegex(value.replace(/^0+(?=\d)/, ''));
+  const any = [
+    // "423" is issue 423, #423, 0423 or 423A, but not 1423, 4230 or 423.1.
+    matches('enriched.issueNumber', `^[^\\p{N}]*0*${digits}(?![\\p{N}]|[./]\\p{N})`),
+    ...inFields(START + escapeRegex(value) + END).$or
+  ];
+  if (/^\d{4}$/.test(value)) any.push(matches('enriched.coverDate', START + value + END));
+  // "fantastic 4" is also "Fantastic Four".
+  const word = NUMBER_WORDS[Number(value)];
+  if (word && after) any.push(...inFields(`${START}${escapeRegex(after)}\\s+${word}${END}`).$or);
+  return { $or: any };
+}
+
+function matches(field, pattern) {
+  return { [field]: { $regex: pattern, $options: 'i' } };
+}
+
+function inFields(pattern) {
+  return { $or: FIELDS.map(f => matches(f, pattern)) };
+}
+
+export function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

@@ -96,7 +96,7 @@ npm test
 - **No installers yet.** `npm run dist` is not ready to use: a packaged app ships without a `.env` and has no screen for `MONGODB_URI` or the OpenAI key, so it stops at startup. Run from source as above.
 - **Settings are per-renderer-window.** Preferences (theme, pricing mode, auto-enrich) live in `localStorage` and don't sync between separate windows.
 - **No live sales data yet.** Comparable sales ("comps") are not fetched from any marketplace, so prices come from the AI estimate only (it weighs condition, publisher, characters, era and variants), with your Conservative / Aggressive setting applied.
-- **Search understands a few operators.** `-foo` leaves out results containing "foo", and `"exact phrase"` matches that phrase only.
+- **How search works.** It looks in the title, series, characters, summary and tags. The start of a word is enough ("bat" finds Batman), except in the summary, which needs whole words. A number must match the issue number, a number in the title, series, characters or tags, or a four-digit year on the cover: `batman 423` finds Batman #423. Several words find comics with any of them. `-foo` leaves out comics with the whole word "foo", and `"exact phrase"` matches that phrase only.
 
 ## Security
 Please report security problems privately, as described in the [security policy](https://github.com/starchild-innovations/.github/blob/main/SECURITY.md), not in a public issue.

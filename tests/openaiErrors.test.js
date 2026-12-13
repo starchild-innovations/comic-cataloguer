@@ -21,6 +21,14 @@ test('a reply without a price is no price, not $12', () => {
   assert.strictEqual(normalizePriceJSON({ suggested: '45' }).suggested, 45);
 });
 
+test('an estimate of $0 is no price, not $1', () => {
+  assert.strictEqual(normalizePriceJSON({ suggested: 0, low: 0, mid: 0, high: 0, factors: ['x'], confidence: 0.5 }), null);
+  assert.strictEqual(normalizePriceJSON({ suggested: 0, low: 0, high: 1 }), null);
+  assert.strictEqual(normalizePriceJSON({ low: 0, high: 0 }), null);
+  assert.strictEqual(normalizePriceJSON({ suggested: -5 }), null);
+  assert.strictEqual(normalizePriceJSON({ suggested: 2, low: 0, high: 4 }).suggested, 2);
+});
+
 test('a refusal from either API is found, and an ordinary answer is not one', async () => {
   const { refusalOf } = await import('../server/lib/openai.js');
   const responses = { output: [{ type: 'message', content: [{ type: 'refusal', refusal: "I can't help with that." }] }] };

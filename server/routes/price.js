@@ -36,7 +36,7 @@ router.post('/price/:id', async (req, res, next) => {
 
     if (!llm || !Number.isFinite(llm.suggested)) {
       // Never save a made-up price.
-      return res.status(502).json({ ok: false, error: 'The price estimate failed: the model returned no price. Try again.' });
+      return res.status(502).json({ ok: false, error: 'The price estimate failed: the model returned no usable price. Try again, or check the comic\'s details first.' });
     }
     const merged = applyPriceMode(llm, finalMode);
     console.log('[PRICE] merged:', merged);

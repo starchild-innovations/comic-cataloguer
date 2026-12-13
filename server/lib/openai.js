@@ -108,6 +108,8 @@ export function normalizePriceJSON(obj) {
     else if (isFinite(obj.mid)) obj.suggested = obj.mid;
     else return null;
   }
+  // $0 is not a price either, and must not be rounded up to the $1 minimum.
+  if (!(obj.suggested > 0)) return null;
   if (!isFinite(obj.low)) obj.low = Math.round(obj.suggested * 0.8);
   if (!isFinite(obj.high)) obj.high = Math.round(obj.suggested * 1.25);
   if (!isFinite(obj.mid)) obj.mid = Math.round((obj.low + obj.high) / 2);

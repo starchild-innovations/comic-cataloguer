@@ -3,7 +3,7 @@ import path from 'node:path';
 import fsp from 'node:fs/promises';
 import Comic from '../models/Comic.js';
 import { diffEdits, mergeEdits, identityChanged } from '../lib/edits.js';
-import { parseSearch } from '../lib/search.js';
+import { searchConditions, escapeRegex } from '../lib/search.js';
 
 const AUDIT_CAP = 200;
 const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
@@ -59,14 +59,9 @@ router.get('/comics', async (req, res, next) => {
       filter.$and = (filter.$and || []).concat([missingClause]);
     }
 
-    const search = parseSearch(q);
-    if (search.text) filter.$text = { $search: search.text };
-    if (search.exclude.length) {
-      // Only exclusions: everything except the comics that match any of them.
-      const hits = await Promise.all(search.exclude.map(term =>
-        Comic.find({ $text: { $search: term } }, { _id: 1 }).lean()));
-      filter._id = { $nin: hits.flat().map(d => d._id) };
-    }
+    const searched = await searchConditions(q, async (text) =>
+      (await Comic.find({ $text: { $search: text } }, { _id: 1 }).lean()).map(d => d._id));
+    if (searched.length) filter.$and = (filter.$and || []).concat(searched);
 
     const sortSpec = SORTS[String(sort)] || SORTS.recent;
     const skip = (Number(page) - 1) * Number(limit);
@@ -188,10 +183,6 @@ router.post('/comics/bulk-delete', async (req, res, next) => {
 
 function sameValue(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-function escapeRegex(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function truthy(v) {

@@ -21,7 +21,7 @@ export function initFilters(onChange) {
   const fragments = {
     publisher: makeSelect('Publisher', 'fPublisher', [{ v: '', l: 'Any' }]),
     yearMin:   makeInput('Year min', 'fYearMin', '1970'),
-    yearMax:   makeInput('Year max', 'fYearMax', '2025'),
+    yearMax:   makeInput('Year max', 'fYearMax', String(new Date().getFullYear())),
     chars:     makeInput('Characters (comma)', 'fChars', 'Spider-Man,Batman'),
     status:    makeSelect('Status', 'fStatus', [
       { v: '', l: 'Any' },

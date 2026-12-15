@@ -25,7 +25,7 @@ function createLocalGuard({ allowedHosts = [], allowedOrigins = [] } = {}) {
   return function localGuard(req, res, next) {
     const host = String(req.headers.host || "").toLowerCase();
     if (!hosts.has(hostName(host))) {
-      return res.status(403).json({ error: "Host not allowed. Add it to ALLOWED_HOSTS to serve this app under that name." });
+      return res.status(403).json({ ok: false, error: "Host not allowed. Add it to ALLOWED_HOSTS to serve this app under that name." });
     }
     if (!SAFE_METHODS.has(req.method)) {
       const origin = req.headers.origin;
@@ -41,7 +41,7 @@ function createLocalGuard({ allowedHosts = [], allowedOrigins = [] } = {}) {
         sameSite = false;
       }
       if (!sameSite) {
-        return res.status(403).json({ error: "Cross-site request refused." });
+        return res.status(403).json({ ok: false, error: "Cross-site request refused." });
       }
     }
     next();

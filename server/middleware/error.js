@@ -8,7 +8,7 @@ export function describeOpenAIError(err) {
   if (err instanceof APIConnectionError) return 'Could not reach OpenAI. Check your internet connection, then try again.';
   if (!err || typeof err.status !== 'number' || !(err.error || err.headers)) return null;
   const code = String(err.code || err.error?.code || err.error?.type || '');
-  if (err.status === 401) return 'OpenAI rejected the API key. Check OPENAI_API_KEY in .env.';
+  if (err.status === 401) return 'OpenAI rejected the API key. Check OPENAI_API_KEY in .env, then restart the app.';
   if (code === 'insufficient_quota') return 'Your OpenAI account has no credit left. Add credit at platform.openai.com, then try again.';
   if (err.status === 404 || code === 'model_not_found') {
     return 'OpenAI does not recognise the model. Check OPENAI_MODEL_VISION and OPENAI_MODEL_TEXT in .env.';
@@ -27,6 +27,11 @@ export function isDatabaseUnreachable(err) {
   if (/^Mongo(ServerSelection|Network|NetworkTimeout|NotConnected|TopologyClosed)Error$/.test(name)) return true;
   // Mongoose queues a query while disconnected, then gives up with this message.
   return name === 'MongooseError' && /buffering timed out/i.test(String(err.message || ''));
+}
+
+// An /api path no route answered: a JSON 404, not the app's page.
+export function apiNotFound(_req, res) {
+  res.status(404).json({ ok: false, error: 'No such API endpoint.' });
 }
 
 export default function errorMiddleware(err, _req, res, _next){

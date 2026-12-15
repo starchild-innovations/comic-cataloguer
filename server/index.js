@@ -18,7 +18,7 @@ import listingRoutes from './routes/listing.js';
 import compsRoutes from './routes/comps.js';
 import statsRoutes from './routes/stats.js';
 import limitsRoutes from './routes/limits.js';
-import errorMiddleware from './middleware/error.js';
+import errorMiddleware, { apiNotFound } from './middleware/error.js';
 import { createLocalGuard } from './middleware/localGuard.js';
 import filesRoutes from './routes/files.js';
 import { migrateEditedDetails } from './lib/editsMigration.js';
@@ -83,6 +83,8 @@ export async function spawnServer(){
   app.use('/api', statsRoutes);
   app.use('/api', limitsRoutes);
 
+  // An unknown /api path is a JSON 404; any other path is the app's page.
+  app.use('/api', apiNotFound);
   // Fallback to SPA
   app.get('*', (_req, res) => res.sendFile(path.join(rendererDir, 'index.html')));
 

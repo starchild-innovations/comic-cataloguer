@@ -9,6 +9,8 @@ const apiError = (status, code) => Object.assign(new Error(`${status} raw provid
 
 test('OpenAI errors are described in plain words', () => {
   assert.match(describeOpenAIError(apiError(401)), /rejected the API key/);
+  // The key is read once at startup, so a fixed .env needs a restart.
+  assert.match(describeOpenAIError(apiError(401)), /then restart the app\.$/);
   assert.match(describeOpenAIError(apiError(429, 'insufficient_quota')), /no credit left/);
   assert.match(describeOpenAIError(apiError(429, 'rate_limit_exceeded')), /rate-limiting/);
   assert.match(describeOpenAIError(apiError(404, 'model_not_found')), /does not recognise the model/);

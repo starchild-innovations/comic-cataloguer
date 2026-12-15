@@ -16,6 +16,16 @@ function run(guard, { method = "GET", host = "127.0.0.1:3000", origin, fetchSite
 describe("localGuard", () => {
   const guard = createLocalGuard();
 
+  it("answers a refusal in the API's { ok, error } envelope", () => {
+    for (const headers of [{ host: "evil.example" }, { host: "127.0.0.1:3000", origin: "https://evil.example" }]) {
+      let body;
+      const res = { status() { return this; }, json(b) { body = b; return this; } };
+      guard({ method: "POST", headers }, res, () => {});
+      assert.equal(body.ok, false);
+      assert.equal(typeof body.error, "string");
+    }
+  });
+
   it("serves this computer's own page", () => {
     assert.equal(run(guard, { host: "localhost:3000" }), 200);
     assert.equal(run(guard, { host: "127.0.0.1:3000" }), 200);

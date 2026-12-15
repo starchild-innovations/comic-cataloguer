@@ -21,6 +21,9 @@ npm install
 
 3. **Configure**
 Copy `.env.example` to `.env`, then set `OPENAI_API_KEY`. The other values work as they are for a local MongoDB.
+```bash
+cp .env.example .env      # Windows: copy .env.example .env
+```
 
 4. **Run**
 ```bash

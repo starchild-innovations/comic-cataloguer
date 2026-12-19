@@ -2,6 +2,7 @@ import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
 import { bulkPriceSummary } from './messages.js';
+import { REMOVE_HINT } from './grid.js';
 
 let barEl;
 let getIds = () => [];
@@ -34,6 +35,7 @@ export function updateBulkBar(ids) {
   const priceBtn = mkBtn('Price', async () => bulkPrice());
   const exportBtn = mkBtn('Export ZIP', async () => bulkExport(), 'btn-secondary');
   const deleteBtn = mkBtn('Delete', async () => bulkDelete(), 'btn-danger');
+  deleteBtn.title = REMOVE_HINT;
   const clearBtn = mkBtn('Clear', () => onClear(), 'btn-ghost');
 
   const spacer = document.createElement('span');
@@ -126,7 +128,7 @@ async function bulkDelete() {
   // TTL scales with batch size: 8s minimum, +1s per 25 items, capped at 60s
   const ttl = Math.min(60_000, 8_000 + Math.floor(ids.length / 25) * 1_000);
 
-  toast(`Deleted ${ids.length}`, {
+  toast(`Removed ${ids.length} from the library. Their photos stay in the images folder.`, {
     ttl,
     action: {
       label: 'Undo',

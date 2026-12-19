@@ -3,7 +3,7 @@ import Comic from '../models/Comic.js';
 import { maybeOCR } from '../lib/ocr.js';
 import { visionEnrich } from '../lib/openai.js';
 import { reserveEnrich, releaseEnrich } from '../lib/limits.js';
-import { applyReading } from '../lib/edits.js';
+import { applyReading, hasIdentity } from '../lib/edits.js';
 
 const router = Router();
 
@@ -32,6 +32,14 @@ router.post('/enrich/:id', async (req, res, next) => {
       await releaseEnrich();
       reserved = false;
       return res.status(502).json({ ok: false, error: 'Reading the cover failed: the model returned nothing usable. Try again.' });
+    }
+    // A reading with no title and no series names no comic. Saving it would mark the
+    // comic "enriched" with nothing read, and on a comic that was already read it
+    // would replace the good details and drop the price.
+    if (!hasIdentity(enriched)) {
+      await releaseEnrich();
+      reserved = false;
+      return res.status(502).json({ ok: false, error: 'Reading the cover found no title or series, so nothing was changed. Try again, or type the details in the drawer.' });
     }
 
     // The read can take a while: apply it to the comic as it is now, so a correction

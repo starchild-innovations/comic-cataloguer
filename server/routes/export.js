@@ -8,7 +8,9 @@ const router = Router();
 router.post('/export', async (req, res, next) => {
   try {
     const { ids = [], options = { format: 'json', includeImages: 'thumb' } } = req.body || {};
-    const docs = await Comic.find({ _id: { $in: ids } });
+    // A comic removed from the library is not exported, even if it was still
+    // ticked when it was removed.
+    const docs = await Comic.find({ _id: { $in: ids }, deletedAt: null });
 
     res.setHeader('Content-Disposition', `attachment; filename="export_${Date.now()}.zip"`);
     res.setHeader('Content-Type', 'application/zip');

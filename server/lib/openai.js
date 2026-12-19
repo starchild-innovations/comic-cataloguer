@@ -224,7 +224,8 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
     if (typeof norm.confidence !== 'number') {
       const c = String(norm.confidence ?? '').toLowerCase();
       const map = { low: 0.4, medium: 0.6, high: 0.8 };
-      norm.confidence = Number.isFinite(Number(norm.confidence)) ? Number(norm.confidence) : (map[c] ?? 0.6);
+      // A reply that states no confidence gets none; the app shows no figure then.
+      norm.confidence = Number.isFinite(Number(norm.confidence)) ? Number(norm.confidence) : (map[c] ?? null);
     }
 
     log('visionEnrich → parsed/normalized:', trim(safeJSON(norm)));

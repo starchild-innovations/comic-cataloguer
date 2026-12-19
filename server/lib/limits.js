@@ -3,10 +3,22 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const COUNTER_PATH = path.resolve('./data/daily_limits.json');
+const DEFAULT_PER_DAY = 100;
+let warned = false;
 
 // The counter resets at midnight UTC.
 function today() { return new Date().toISOString().slice(0, 10); }
-function maxPerDay() { return Number(process.env.DAILY_ENRICH_LIMIT || 100); }
+// A whole number, 0 or more. Anything else ("2 per day", "-5", "1.5") is not a
+// limit; without this it became NaN and nothing was ever refused.
+export function maxPerDay() {
+  const raw = String(process.env.DAILY_ENRICH_LIMIT ?? '').trim();
+  if (/^\d+$/.test(raw)) return Number(raw);
+  if (raw && !warned) {
+    warned = true;
+    console.warn(`[limits] DAILY_ENRICH_LIMIT is not a whole number, so the default of ${DEFAULT_PER_DAY} cover reads a day is used.`);
+  }
+  return DEFAULT_PER_DAY;
+}
 
 async function readCounter() {
   let json = { date: today(), count: 0 };

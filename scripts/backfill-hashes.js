@@ -2,7 +2,8 @@
 // Usage: npm run backfill:hashes [-- --dry-run]
 //
 // fileHash (SHA-256) catches byte-identical re-imports. A comic whose file is the very
-// same file as a comic still in the collection is moved to the trash (restorable).
+// same file as a comic still in the collection is removed from the library (hidden,
+// as Delete does in the app; its record and photos are kept).
 // imageHash (perceptual dHash) is only used to list look-alike photos: two different
 // comics can look alike (same cover layout), so nothing is removed for a look-alike.
 // --dry-run changes nothing and prints what would change.
@@ -114,7 +115,7 @@ for (const doc of docs) {
   // The very same file as a comic still in the collection: an exact duplicate.
   const sameFileAs = fileHashSeen.get(fileHash);
   if (live && sameFileAs && sameFileAs !== id) {
-    console.log(`${DRY_RUN ? 'Would move' : 'Moving'} ${id} to the trash: the same file as ${sameFileAs}`);
+    console.log(`${DRY_RUN ? 'Would remove' : 'Removing'} ${id} from the library: the same file as ${sameFileAs}`);
     if (!DRY_RUN) {
       doc.fileHash = fileHash;
       if (imageHash) doc.imageHash = imageHash;
@@ -155,7 +156,7 @@ for (const doc of docs) {
 
 const would = DRY_RUN ? ' (dry run, not changed)' : '';
 console.log(`Hashed: ${hashed}${would}`);
-console.log(`Moved to the trash as exact duplicates: ${dedupedSoft}${would}`);
+console.log(`Removed from the library as exact duplicates (records and photos kept): ${dedupedSoft}${would}`);
 console.log(`Look-alikes listed (kept): ${lookAlikes}`);
 console.log(`Skipped (no readable image): ${skipped}`);
 

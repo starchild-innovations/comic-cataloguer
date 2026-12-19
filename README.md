@@ -46,7 +46,7 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 | `PORT` | no | `4310` | Port for the local server the app talks to. |
 | `OPENAI_MODEL_VISION` | no | `gpt-4o` | Model that reads cover photos. |
 | `OPENAI_MODEL_TEXT` | no | `gpt-4o-mini` | Model that estimates prices and writes listings. |
-| `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending. The count starts again at midnight UTC; a read that fails is not counted. |
+| `DAILY_ENRICH_LIMIT` | no | `100` | Most AI cover reads per day, to cap spending on them (pricing and listing drafts are not counted). A whole number; `0` allows none, and anything else falls back to `100`. The count starts again at midnight UTC; a read that fails is not counted. |
 | `PRICE_HEURISTIC` | no | `balanced` | `conservative` (-10%), `balanced` or `aggressive` (+10%), applied to the AI's price estimate. The app's **Settings → Pricing mode** uses this unless you pick another mode there. |
 | `ENABLE_OCR` | no | `false` | Set to `true` to read cover text on your computer before calling OpenAI. |
 | `ALLOWED_HOSTS` | no | none | Extra host names the local server answers to. By default it answers only `localhost`, `127.0.0.1` and `[::1]`, and refuses uploads and changes sent from other sites. |
@@ -61,8 +61,9 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 - Corrections you save in the drawer are what the grid, search, filters, dashboard, prices and listings use. Re-enriching from the drawer asks before replacing them. Correcting which comic it is (title, series, issue, publisher or characters) hides the AI's summary of the old reading and removes its price, so price it again.
 - Pricing and listing drafts need a title or a series, from the AI's reading or typed in the drawer. A comic with neither is not sent to OpenAI; pricing several at once skips it and says how many were skipped. If you change which comic it is while a price or a draft is on its way, that result is dropped and you are asked to run it again.
 - OCR is optional; set `ENABLE_OCR=true` in `.env` and restart the app.
-- OpenAI usage has a daily guard, which starts again at midnight UTC. Adjust `DAILY_ENRICH_LIMIT`.
-- `npm run backfill:hashes` adds the duplicate check to comics imported by older versions. It moves only exact copies of the same file to the trash and lists look-alike photos without changing them. Run `npm run backfill:hashes -- --dry-run` first to see what it would do.
+- **Del** and **Delete** remove a comic from the library; they do not erase it. It no longer shows in the grid, search, dashboard or exports, but its record stays in MongoDB and its photos stay in `data/images/<_id>/`. **Undo** on the notice brings it back for a few seconds; after that, importing the very same image file again brings it back. There is no trash view yet.
+- AI cover reads have a daily limit, which starts again at midnight UTC. Adjust `DAILY_ENRICH_LIMIT`. Price estimates and listing drafts also call OpenAI and are not counted or limited.
+- `npm run backfill:hashes` adds the duplicate check to comics imported by older versions. It removes only exact copies of the same file from the library (as **Delete** does) and lists look-alike photos without changing them. Run `npm run backfill:hashes -- --dry-run` first to see what it would do.
 - Export selected items as a zip with their JSON data and thumbnail images.
 
 ## API (JSON envelopes)
@@ -85,7 +86,7 @@ npm test
 - The cover photos you import are sent to OpenAI to read their details. Those details are then sent to OpenAI to estimate prices and draft sale listings.
 - Your collection stays on your computer: in your MongoDB database and in `data/`.
 - If you turn on OCR, it runs on your computer, but the first time it downloads its English language data from the jsDelivr CDN.
-- Uploads are checked by file type and size. To clear the daily usage counter, delete `data/daily_limits.json`.
+- Uploads are checked by file type and size. To clear the daily cover-read counter, delete `data/daily_limits.json`.
 
 ## Troubleshooting
 - **"Can't reach MongoDB" when the app starts:** MongoDB is not running, or `MONGODB_URI` in `.env` points somewhere else. Start MongoDB (for example `mongod`, or the MongoDB service on Windows), then open the app again.

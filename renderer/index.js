@@ -1,6 +1,6 @@
 import * as API from './components/api.js';
 import { initUploader } from './components/uploader.js';
-import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection } from './components/grid.js';
+import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection, deselect } from './components/grid.js';
 import { initDrawer } from './components/drawer.js';
 import { initFilters, renderFilterChips } from './components/filters.js';
 import { createListLoader } from './components/listLoader.js';
@@ -81,7 +81,8 @@ async function onAction(action, id) {
 async function softDelete(id) {
   const r = await API.remove(id);
   if (!r.ok) return toast(r.error || 'Delete failed', { sticky: true });
-  toast('Deleted', {
+  deselect(id);
+  toast('Removed from the library. Its photos stay in the images folder.', {
     ttl: 8000,
     action: {
       label: 'Undo',

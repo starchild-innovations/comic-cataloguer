@@ -34,3 +34,33 @@ test('the counter starts again on a new day (UTC)', async () => {
   assert.strictEqual((await reserveEnrich()).allowed, true);
   assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 1 });
 });
+
+test('a limit that is not a whole number falls back to 100; it does not remove the limit', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const file = path.join(dir, 'data', 'daily_limits.json');
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const bad of ['2 per day', 'abc', '-5', '1.5', 'Infinity']) {
+      process.env.DAILY_ENRICH_LIMIT = bad;
+      fs.writeFileSync(file, JSON.stringify({ date: today, count: 100 }));
+      assert.deepStrictEqual(await canEnrich(), { allowed: false, remaining: 0 }, bad);
+      assert.strictEqual((await reserveEnrich()).allowed, false, bad);
+      fs.writeFileSync(file, JSON.stringify({ date: today, count: 99 }));
+      assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 1 }, bad);
+    }
+  } finally { console.warn = warn; }
+
+  // Unset or empty is the default too; 0 allows no cover reads.
+  fs.writeFileSync(file, JSON.stringify({ date: today, count: 99 }));
+  delete process.env.DAILY_ENRICH_LIMIT;
+  assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 1 });
+  process.env.DAILY_ENRICH_LIMIT = '';
+  assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 1 });
+  process.env.DAILY_ENRICH_LIMIT = '0';
+  fs.writeFileSync(file, JSON.stringify({ date: today, count: 0 }));
+  assert.deepStrictEqual(await canEnrich(), { allowed: false, remaining: 0 });
+  assert.strictEqual((await reserveEnrich()).allowed, false);
+  process.env.DAILY_ENRICH_LIMIT = ' 3 ';
+  assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 3 });
+});

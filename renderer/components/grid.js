@@ -7,8 +7,19 @@ export function initGrid(opts = {}) {
   onSelectionChange = opts.onSelectionChange || null;
 }
 
+// What "Del" and "Delete" do: the comic is hidden, not erased. There is no trash view.
+export const REMOVE_HINT = 'Remove from the library. The photos stay in the images folder.';
+
 export function getSelection() {
   return [...selection];
+}
+
+// A comic that was just removed is no longer part of the selection, so a later
+// bulk action or export does not act on a comic the grid no longer shows.
+export function deselect(id) {
+  if (!selection.delete(id)) return;
+  document.body.classList.toggle('has-selection', selection.size > 0);
+  notifySelection();
 }
 
 export function clearSelection() {
@@ -103,10 +114,10 @@ function buildCard(it, onSelect, onAction) {
   quick.append(
     quickBtn('Enrich', 'enrich'),
     quickBtn('Price', 'price'),
-    quickBtn('Del', 'delete', 'Move to trash (undoable)')
+    quickBtn('Del', 'delete', REMOVE_HINT)
   );
   quick.querySelectorAll('button').forEach(btn => {
-    btn.setAttribute('aria-label', `${btn.textContent === 'Del' ? 'Delete' : btn.textContent} ${cardName}`);
+    btn.setAttribute('aria-label', btn.textContent === 'Del' ? `Remove ${cardName} from the library` : `${btn.textContent} ${cardName}`);
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       onAction && onAction(btn.dataset.act, it._id);

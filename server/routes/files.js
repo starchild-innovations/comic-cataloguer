@@ -30,8 +30,13 @@ router.get('/file/:id/:kind', async (req, res, next) => {
       return res.status(403).json({ ok: false, error: 'Forbidden path' });
     }
 
-    // Verify it exists then send
-    await fs.access(resolved);
+    // Verify it exists then send. A file that is gone is a plain 404, without
+    // the folder it was looked for in.
+    try {
+      await fs.access(resolved);
+    } catch {
+      return res.status(404).json({ ok: false, error: 'This image file is missing from the images folder.' });
+    }
     res.sendFile(resolved);
   } catch (e) {
     next(e);

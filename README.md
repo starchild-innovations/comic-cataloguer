@@ -64,7 +64,7 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 - **Del** and **Delete** remove a comic from the library; they do not erase it. It no longer shows in the grid, search, dashboard or exports, but its record stays in MongoDB and its photos stay in `data/images/<_id>/`. **Undo** on the notice brings it back for a few seconds; after that, importing the very same image file again brings it back. There is no trash view yet.
 - AI cover reads have a daily limit, which starts again at midnight UTC. Adjust `DAILY_ENRICH_LIMIT`. Price estimates and listing drafts also call OpenAI and are not counted or limited.
 - `npm run backfill:hashes` adds the duplicate check to comics imported by older versions. It removes only exact copies of the same file from the library (as **Delete** does) and lists look-alike photos without changing them. Run `npm run backfill:hashes -- --dry-run` first to see what it would do.
-- Export selected items as a zip with their JSON data and thumbnail images.
+- Export selected items as a zip with their JSON data and thumbnail images. If a comic's picture file is missing from the images folder, the comic is still in the JSON, its picture is left out, and the notice and a `missing_images.txt` in the zip say which.
 
 ## API (JSON envelopes)
 All endpoints return `{ ok, data, error }`. See `server/routes/*`.

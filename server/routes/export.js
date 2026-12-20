@@ -2,8 +2,16 @@
 import { Router } from 'express';
 import Comic from '../models/Comic.js';
 import archiver from 'archiver';
+import fs from 'node:fs/promises';
 
 const router = Router();
+
+// How a comic is named in missing_images.txt: its title or series and issue, then its id.
+function comicLabel(d) {
+  const e = d.enriched || {};
+  const name = [e.title || e.series, e.issueNumber ? `#${e.issueNumber}` : ''].filter(Boolean).join(' ');
+  return name ? `${name} (${d._id})` : String(d._id);
+}
 
 router.post('/export', async (req, res, next) => {
   try {
@@ -12,8 +20,28 @@ router.post('/export', async (req, res, next) => {
     // ticked when it was removed.
     const docs = await Comic.find({ _id: { $in: ids }, deletedAt: null });
 
+    // Pictures whose file is gone are left out of the zip, and the zip and the app
+    // say which, so an export is never short without a word.
+    const images = [];
+    const missing = [];
+    if (options.includeImages) {
+      for (const d of docs) {
+        const p = options.includeImages === 'display' ? d.files?.displayPath : d.files?.thumbPath;
+        const label = comicLabel(d);
+        if (!p) { missing.push(label); continue; }
+        try {
+          await fs.access(p);
+          images.push({ p, name: `${d._id}/${options.includeImages}.jpg` });
+        } catch {
+          missing.push(label);
+        }
+      }
+    }
+
     res.setHeader('Content-Disposition', `attachment; filename="export_${Date.now()}.zip"`);
     res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('X-Export-Comics', String(docs.length));
+    res.setHeader('X-Export-Missing-Images', String(missing.length));
 
     const archive = archiver('zip');
     archive.on('error', err => next(err));
@@ -33,11 +61,11 @@ router.post('/export', async (req, res, next) => {
 
     archive.append(Buffer.from(JSON.stringify(payload, null, 2)), { name: options.format === 'csv' ? 'data.json' : 'data.json' });
 
-    if (options.includeImages) {
-      for (const d of docs) {
-        const p = options.includeImages === 'display' ? d.files.displayPath : d.files.thumbPath;
-        if (p) archive.file(p, { name: `${d._id}/${options.includeImages}.jpg` });
-      }
+    for (const { p, name } of images) archive.file(p, { name });
+    if (missing.length) {
+      const note = 'These comics are in data.json, but their picture file was missing from the images folder, so it is not in this zip:\r\n'
+        + missing.map(m => `- ${m}`).join('\r\n') + '\r\n';
+      archive.append(Buffer.from(note), { name: 'missing_images.txt' });
     }
 
     await archive.finalize();

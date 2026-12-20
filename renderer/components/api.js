@@ -49,11 +49,13 @@ export async function exportSelected(ids, options = {}) {
     body: JSON.stringify({ ids, options: { format: 'json', includeImages: 'thumb', ...options } })
   });
   if (!r.ok) return { ok: false };
+  const comics = Number(r.headers.get('X-Export-Comics') ?? ids.length);
+  const missingImages = Number(r.headers.get('X-Export-Missing-Images') || 0);
   const blob = await r.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = `export_${Date.now()}.zip`;
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 0);
-  return { ok: true };
+  return { ok: true, comics, missingImages };
 }

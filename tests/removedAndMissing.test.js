@@ -53,6 +53,39 @@ test('an export leaves out a comic that was removed from the library', async () 
   assert.ok(!zip.includes('b2/thumb.jpg'));
 });
 
+test('an export says which pictures were missing instead of leaving them out silently', async () => {
+  const r = await fetch(`${base()}/api/export`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids: ['a1', 'c3'], options: { format: 'json', includeImages: 'thumb' } })
+  });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('x-export-comics'), '2');
+  assert.strictEqual(r.headers.get('x-export-missing-images'), '1');
+  const zip = Buffer.from(await r.arrayBuffer()).toString('latin1');
+  assert.ok(zip.includes('a1/thumb.jpg'));
+  assert.ok(!zip.includes('c3/thumb.jpg'));
+  assert.ok(zip.includes('missing_images.txt'));
+});
+
+test('an export with every picture present has no missing list', async () => {
+  const r = await fetch(`${base()}/api/export`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids: ['a1'], options: { format: 'json', includeImages: 'thumb' } })
+  });
+  assert.strictEqual(r.headers.get('x-export-missing-images'), '0');
+  const zip = Buffer.from(await r.arrayBuffer()).toString('latin1');
+  assert.ok(!zip.includes('missing_images.txt'));
+});
+
+test('the export notice names what was left out', async () => {
+  const { exportSummary } = await import('../renderer/components/messages.js');
+  assert.strictEqual(exportSummary({ selected: 2, comics: 2, missingImages: 0 }), 'Exported 2 comics');
+  assert.strictEqual(
+    exportSummary({ selected: 3, comics: 2, missingImages: 1 }),
+    'Exported 2 comics (1 not exported: no longer in the library; 1 picture was missing from the images folder and left out; see missing_images.txt in the zip)'
+  );
+});
+
 test('a picture whose file is gone answers a plain 404, without the folder path', async () => {
   const r = await fetch(`${base()}/api/file/c3/thumb`);
   assert.strictEqual(r.status, 404);

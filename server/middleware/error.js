@@ -34,7 +34,33 @@ export function apiNotFound(_req, res) {
   res.status(404).json({ ok: false, error: 'No such API endpoint.' });
 }
 
+// A saved value of the wrong kind (a status that does not exist, a rating that is not
+// a number): one plain line per field, not Mongoose's own wording.
+export function describeValidationError(err) {
+  if (!err || err.name !== 'ValidationError' || !err.errors) return null;
+  const lines = Object.entries(err.errors).map(([path, e]) => {
+    // An item in a list ("tags.0") is reported for the list.
+    const field = path.replace(/\.\d+$/, '');
+    if (field !== path) return `${field} must be a list of words.`;
+    if (e?.kind === 'enum' && Array.isArray(e?.properties?.enumValues)) {
+      return `${field} must be one of: ${e.properties.enumValues.join(', ')}.`;
+    }
+    if (e?.name === 'CastError' && e?.kind) {
+      const kind = String(e.kind).toLowerCase();
+      if (kind === 'number') return `${field} must be a number.`;
+      if (kind === 'date') return `${field} must be a date.`;
+      if (kind === 'boolean') return `${field} must be true or false.`;
+      if (kind.startsWith('[')) return `${field} must be a list.`;
+      return `${field} has the wrong kind of value.`;
+    }
+    return `${field} is not valid.`;
+  });
+  return `Not saved: ${lines.join(' ')}`;
+}
+
 export default function errorMiddleware(err, _req, res, _next){
+  const invalid = describeValidationError(err);
+  if (invalid) return res.status(400).json({ ok: false, error: invalid });
   // A malformed comic id (for example in an export) is a bad request, not a crash.
   if (err && err.name === 'CastError') {
     return res.status(400).json({ ok: false, error: 'That comic id is not valid.' });

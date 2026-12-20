@@ -1,7 +1,7 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
-import { bulkPriceSummary } from './messages.js';
+import { bulkPriceSummary, exportSummary } from './messages.js';
 import { REMOVE_HINT } from './grid.js';
 
 let barEl;
@@ -116,7 +116,9 @@ async function bulkExport() {
   if (!ids.length) return;
   const t = toast('Building zip…', { progress: true });
   const r = await API.exportSelected(ids);
-  t.done(r.ok ? 'Export started' : (r.error || 'Export failed'), { sticky: !r.ok });
+  if (!r.ok) return t.done(r.error || 'Export failed', { sticky: true });
+  const msg = exportSummary({ selected: ids.length, comics: r.comics, missingImages: r.missingImages });
+  t.done(msg, { sticky: r.missingImages > 0 || r.comics < ids.length });
 }
 
 async function bulkDelete() {

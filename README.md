@@ -18,6 +18,10 @@ git clone https://github.com/starchild-innovations/comic-cataloguer.git
 cd comic-cataloguer
 npm install
 ```
+`npm install` ends with a count of known vulnerabilities, some marked critical. `npm audit --omit=dev` lists the ones in the packages the app itself runs on:
+   - The critical ones are in the MongoDB driver that Mongoose 8 brings in. One affects `mongodb+srv://` addresses (such as MongoDB Atlas), one matters only when several people share one app server, and one affects OIDC sign-in. With the default local `mongodb://127.0.0.1` address none of them applies; if you use a `mongodb+srv://` address, the first one does. The fix needs Mongoose 9, which this app has not been tested with yet.
+   - The moderate ones are in the file-matching helpers of the zip tool used for exports, which only reads the app's own files.
+   - The rest are in development-only packages (Electron and its build tools).
 
 3. **Configure**
 Copy `.env.example` to `.env`, then set `OPENAI_API_KEY`. The other values work as they are for a local MongoDB.

@@ -10,13 +10,31 @@ export function pickConditionRating(requested, saved, fallback = 7) {
   return 7;
 }
 
+// The pricing history as an export shows it: an estimate made before the comic was
+// corrected or read again as a different one is marked outdated.
+export function markOutdated({ pricing = [], latestPriceSuggested, audit = [] } = {}) {
+  const dropped = audit.filter(a => a.field === 'latestPriceSuggested' && a.to == null).map(a => new Date(a.at).getTime());
+  const lastDrop = dropped.length ? Math.max(...dropped) : -Infinity;
+  return pricing.map(entry => {
+    const plain = typeof entry.toObject === 'function' ? entry.toObject() : { ...entry };
+    const outdated = latestPriceSuggested == null || new Date(plain.at).getTime() <= lastDrop;
+    return outdated ? { ...plain, outdated: true } : plain;
+  });
+}
+
+// Which pricing mode a setting names, in any case. Anything else is balanced.
+export function priceMode(v) {
+  const mode = String(v ?? '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(MODE_MULT, mode) ? mode : 'balanced';
+}
+
 // The price to save, from the AI's estimate. The AI already weighs condition,
 // publisher, characters, era and variants, so nothing here weighs them again;
 // only the Conservative / Aggressive setting moves it (-10% / +10%).
 export const MODE_MULT = { conservative: 0.9, balanced: 1, aggressive: 1.1 };
 
 export function applyPriceMode(llm = {}, mode = 'balanced') {
-  const mult = MODE_MULT[mode] ?? 1;
+  const mult = MODE_MULT[priceMode(mode)];
   const r = (v) => Math.max(1, Math.round(v * mult));
   const s = Number(llm.suggested);
   const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);

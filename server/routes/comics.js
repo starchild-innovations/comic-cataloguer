@@ -10,14 +10,16 @@ const IMAGE_DIR = path.resolve(process.env.IMAGE_DIR || './data/images');
 
 const router = Router();
 
-const SORTS = {
-  recent:     { createdAt: -1 },
-  oldest:     { createdAt: 1 },
-  priceDesc:  { latestPriceSuggested: -1, createdAt: -1 },
-  priceAsc:   { latestPriceSuggested: 1, createdAt: -1 },
-  publisher:  { 'enriched.publisher': 1, 'enriched.series': 1 },
-  yearAsc:    { 'enriched.coverDate': 1 },
-  yearDesc:   { 'enriched.coverDate': -1 },
+// Each order ends with _id: comics that tie on the rest would otherwise come back in
+// any order, so one could show on two pages and another on none.
+export const SORTS = {
+  recent:     { createdAt: -1, _id: -1 },
+  oldest:     { createdAt: 1, _id: 1 },
+  priceDesc:  { latestPriceSuggested: -1, createdAt: -1, _id: -1 },
+  priceAsc:   { latestPriceSuggested: 1, createdAt: -1, _id: -1 },
+  publisher:  { 'enriched.publisher': 1, 'enriched.series': 1, _id: 1 },
+  yearAsc:    { 'enriched.coverDate': 1, _id: 1 },
+  yearDesc:   { 'enriched.coverDate': -1, _id: -1 },
 };
 
 router.get('/comics', async (req, res, next) => {
@@ -46,7 +48,9 @@ router.get('/comics', async (req, res, next) => {
 
     if (characters) {
       const arr = Array.isArray(characters) ? characters : String(characters).split(',');
-      filter['enriched.primaryCharacters'] = { $in: arr.map(s => s.trim()).filter(Boolean) };
+      // The whole name, in any case: "batman" finds Batman.
+      const names = arr.map(s => String(s).trim()).filter(Boolean);
+      if (names.length) filter['enriched.primaryCharacters'] = { $in: names.map(s => new RegExp(`^\\s*${escapeRegex(s)}\\s*$`, 'i')) };
     }
 
     if (truthy(hasPricing)) filter.latestPriceSuggested = { $exists: true, $ne: null };
@@ -95,6 +99,11 @@ router.patch('/comics/:id', async (req, res, next) => {
     // `enriched` is derived (the AI's reading plus userEdits), so it isn't set directly.
     const allowed = ['userEdits','condition','tags','status'];
     const input = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
+
+    const rating = Number(input.condition?.rating ?? 1);
+    if (rating < 1 || rating > 10) {
+      return res.status(400).json({ ok: false, error: 'Not saved: the condition must be from 1 to 10.' });
+    }
 
     const doc = await Comic.findById(req.params.id);
     if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });

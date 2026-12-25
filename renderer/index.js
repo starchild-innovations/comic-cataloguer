@@ -1,10 +1,11 @@
 import * as API from './components/api.js';
 import { initUploader } from './components/uploader.js';
 import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection, deselect } from './components/grid.js';
-import { initDrawer } from './components/drawer.js';
-import { initFilters, renderFilterChips } from './components/filters.js';
+import { initDrawer, refreshDrawer, closeDrawerFor } from './components/drawer.js';
+import { initFilters, renderFilterChips, refreshPublishers } from './components/filters.js';
 import { createListLoader } from './components/listLoader.js';
 import { toast } from './components/toasts.js';
+import { isRunning } from './components/inflight.js';
 import { initShortcuts } from './components/shortcuts.js';
 import { initBulkBar, updateBulkBar } from './components/bulkbar.js';
 import { openSettingsDialog } from './components/settingsDialog.js';
@@ -39,7 +40,17 @@ const list = createListLoader({
   }
 });
 
-function load() { return list.reload(); }
+function load() {
+  refreshPublishers();
+  return list.reload();
+}
+
+// After an action from outside the drawer: if one of these comics is open in it, the
+// drawer shows the new details too.
+function changed(ids = []) {
+  refreshDrawer(ids);
+  return load();
+}
 
 function render() {
   const filtered = !!state.q || Object.values(state.filters).some(Boolean);
@@ -59,11 +70,13 @@ function onSelect(id) {
 async function onUpdated() { await load(); }
 
 async function onAction(action, id) {
+  // A second click while the first is still running: its notice is already on screen.
+  if (isRunning(action, id)) return;
   if (action === 'enrich') {
     const t = toast('Enriching…', { progress: true });
     const res = await API.enrich(id, { hint: '' });
     t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
-    await load();
+    await changed([id]);
   }
   if (action === 'price') {
     const t = toast('Pricing…', { progress: true });
@@ -71,7 +84,7 @@ async function onAction(action, id) {
     // The server uses the comic's saved condition; the default is only a fallback.
     const res = await API.price(id, { defaultRating: settings.defaultCondition || 7, mode: pricingModeParam(settings) });
     t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
-    await load();
+    await changed([id]);
   }
   if (action === 'delete') {
     await softDelete(id);
@@ -82,6 +95,7 @@ async function softDelete(id) {
   const r = await API.remove(id);
   if (!r.ok) return toast(r.error || 'Delete failed', { sticky: true });
   deselect(id);
+  closeDrawerFor([id]);
   toast('Removed from the library. Its photos stay in the images folder.', {
     ttl: 8000,
     action: {
@@ -125,14 +139,14 @@ document.getElementById('sortSelect').addEventListener('change', (e) => {
 });
 
 // Init modules
-initUploader(load);
+initUploader(changed);
 initGrid({
   onSelectionChange: (ids) => updateBulkBar(ids)
 });
 initBulkBar({
   getSelection,
   onClearSelection: () => { clearSelection(); updateBulkBar([]); },
-  onChange: load
+  onChange: changed
 });
 initFilters(f => {
   state.filters = f;

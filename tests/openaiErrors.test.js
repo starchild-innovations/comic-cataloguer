@@ -60,3 +60,9 @@ test('no answer from OpenAI is described in plain words', async () => {
   assert.match(describeOpenAIError(new APIConnectionTimeoutError()), /did not answer in time/);
   assert.match(describeOpenAIError(new APIConnectionError({ message: 'Connection error.' })), /Could not reach OpenAI/);
 });
+
+test('a rejected request says why in OpenAI\'s words', () => {
+  const err = Object.assign(new Error('400'), { status: 400, headers: {}, error: { message: 'Unsupported value:\n temperature' } });
+  assert.strictEqual(describeOpenAIError(err), 'OpenAI rejected the request (400): Unsupported value: temperature');
+  assert.strictEqual(describeOpenAIError(apiError(400)), 'OpenAI rejected the request (400).');
+});

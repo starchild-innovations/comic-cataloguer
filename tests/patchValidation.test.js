@@ -62,3 +62,18 @@ test('good values are still saved', async () => {
   assert.strictEqual(r.body.data.status, 'ready');
   assert.strictEqual(saved, 1);
 });
+
+test('a condition outside 1 to 10 is a plain 400', async () => {
+  for (const rating of [950, 0, -1]) {
+    const r = await patch({ condition: { rating } });
+    assert.strictEqual(r.status, 400);
+    assert.match(r.body.error, /from 1 to 10/);
+    assert.strictEqual(saved, 0);
+  }
+  assert.strictEqual((await patch({ tags: ['x'] })).status, 200);
+});
+
+test('every list order ends with the id, so no comic is on two pages', async () => {
+  const { SORTS } = await import('../server/routes/comics.js');
+  for (const [name, order] of Object.entries(SORTS)) assert.strictEqual(Object.keys(order).at(-1), '_id', name);
+});

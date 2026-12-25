@@ -13,6 +13,8 @@ export function initShortcuts(actions = {}) {
   window.addEventListener('keydown', (e) => {
     if (e.target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // A held key repeats; one press is one action.
+    if (e.repeat) return;
     // A dialog (Settings, Dashboard, a cover) covers the comic: its keys are not for the comic.
     if (isModalOpen()) return;
     const ev = KEY_EVENTS[e.key.toLowerCase()];

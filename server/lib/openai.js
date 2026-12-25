@@ -39,6 +39,35 @@ function declined(what, refusal) {
   return err;
 }
 
+// A reply that is not JSON at all (a proxy's error page, for example) makes the SDK's
+// fetch throw a bare parser error; say what happened instead.
+async function ask(call) {
+  try { return await call(); }
+  catch (e) {
+    if (!(e instanceof SyntaxError) && e?.type !== 'invalid-json') throw e;
+    const err = new Error('OpenAI sent a reply the app could not read. Nothing was changed. Try again.');
+    err.status = 502;
+    err.cause = e;
+    throw err;
+  }
+}
+
+// Prices and listings ask for steady answers with a low temperature. Some models take
+// only their own; those are asked again without it, and it is left out from then on.
+const ownTemperature = new Set();
+async function chat(body) {
+  const send = (extra) => ask(() => getClient().chat.completions.create({ ...body, ...extra }));
+  if (ownTemperature.has(body.model)) return send({});
+  try { return await send({ temperature: 0.2 }); }
+  catch (e) {
+    const about = `${e?.param || ''} ${e?.message || ''}`;
+    if (e?.status !== 400 || !/temperature/i.test(about)) throw e;
+    const resp = await send({});
+    ownTemperature.add(body.model);
+    return resp;
+  }
+}
+
 // Toggle verbose logs
 const DEBUG = String(process.env.DEBUG_OPENAI || '0') === '1';
 const log = (...a) => { if (DEBUG) console.log('[OPENAI]', ...a); };
@@ -180,7 +209,7 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
       // Old-style JSON mode (some server/SDK combos still expect this)
       base.response_format = { type: 'json_object' };
     }
-    return getClient().responses.create(base);
+    return ask(() => getClient().responses.create(base));
   }
 
   let resp;
@@ -256,9 +285,8 @@ export async function priceWithLLM({ meta, condition, heuristicNotes }){
 
   let resp;
   try {
-    resp = await getClient().chat.completions.create({
+    resp = await chat({
       model: text,
-      temperature: 0.2,
       response_format: { type: 'json_object' },   // <— force JSON mode
       messages: [
         { role: 'system', content: 'You are a pricing assistant for vintage and modern comic books. Be conservative if unsure.' },
@@ -302,9 +330,8 @@ export async function listingWithLLM(meta){
 
   let resp;
   try {
-    resp = await getClient().chat.completions.create({
+    resp = await chat({
       model: text,
-      temperature: 0.2,
       response_format: { type: 'json_object' },   // <— force JSON mode
       messages: [
         { role: 'system', content: 'You write concise, factual marketplace listings for comic books.' },

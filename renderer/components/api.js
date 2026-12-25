@@ -1,3 +1,5 @@
+import { share } from './inflight.js';
+
 const base = '';
 
 async function req(path, opts = {}) {
@@ -15,9 +17,10 @@ export const updateComic = (id, body) => req(`/api/comics/${id}`, { method: 'PAT
 export const remove = (id, hard = false) => req(`/api/comics/${id}${hard ? '?hard=1' : ''}`, { method: 'DELETE' });
 export const restore = (id) => req(`/api/comics/${id}/restore`, { method: 'POST' });
 export const bulkDelete = (ids) => req(`/api/comics/bulk-delete`, { method: 'POST', body: JSON.stringify({ ids }) });
-export const enrich = (id, body) => req(`/api/enrich/${id}`, { method: 'POST', body: JSON.stringify(body || {}) });
-export const price = (id, body) => req(`/api/price/${id}`, { method: 'POST', body: JSON.stringify(body || {}) });
-export const listing = (id) => req(`/api/listing/${id}`, { method: 'POST' });
+// The three that call OpenAI: one at a time per comic.
+export const enrich = (id, body) => share('enrich', id, () => req(`/api/enrich/${id}`, { method: 'POST', body: JSON.stringify(body || {}) }));
+export const price = (id, body) => share('price', id, () => req(`/api/price/${id}`, { method: 'POST', body: JSON.stringify(body || {}) }));
+export const listing = (id) => share('listing', id, () => req(`/api/listing/${id}`, { method: 'POST' }));
 export const publishers = () => req(`/api/comics/publishers`);
 export const stats = () => req(`/api/stats`);
 export const enrichLimit = () => req(`/api/limits/enrich`);

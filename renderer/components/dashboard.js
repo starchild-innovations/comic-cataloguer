@@ -21,7 +21,7 @@ export async function openDashboard() {
     statCard('Comics', s.total),
     statCard('Priced', s.priced),
     statCard('Total est. value', `$${Math.round(s.totalValue || 0)}`),
-    statCard('Publishers', (s.byPublisher || []).length)
+    statCard('Publishers', s.publisherCount ?? 0)
   );
   body.appendChild(grid);
 

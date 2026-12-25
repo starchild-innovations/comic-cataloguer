@@ -16,7 +16,9 @@ export function describeOpenAIError(err) {
   if (err.status === 429) return 'OpenAI is rate-limiting requests. Wait a moment and try again.';
   if (err.status === 403) return 'OpenAI refused the request for this API key (403). Check the key\'s project and model access.';
   if (err.status >= 500) return 'OpenAI is having problems right now. Try again shortly.';
-  return `OpenAI rejected the request (${err.status}).`;
+  // OpenAI's own words say which setting or model it objects to.
+  const said = String(err.error?.message || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return `OpenAI rejected the request (${err.status})${said ? `: ${said}` : '.'}`;
 }
 
 // The database stopped answering (MongoDB was stopped, or the connection dropped).

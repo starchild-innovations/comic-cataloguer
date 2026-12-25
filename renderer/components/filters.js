@@ -81,20 +81,6 @@ export function initFilters(onChange) {
   });
   el.appendChild(savedWrap);
 
-  // Populate publisher list async
-  API.publishers().then(r => {
-    if (!r.ok) return;
-    const sel = el.querySelector('#fPublisher');
-    if (!sel) return;
-    const seen = new Set([...sel.options].map(o => o.value));
-    r.data.forEach(p => {
-      if (seen.has(p)) return;
-      const opt = document.createElement('option');
-      opt.value = p; opt.textContent = p;
-      sel.appendChild(opt);
-    });
-  }).catch(() => {});
-
   function emit() {
     const params = collect();
     onChange(params);
@@ -145,6 +131,21 @@ export function initFilters(onChange) {
     if (f.needsReview !== undefined) el.querySelector('#fNeedsReview').checked = !!f.needsReview;
     if (f.missingData !== undefined) el.querySelector('#fMissingData').checked = !!f.missingData;
   }
+}
+
+// Adds publishers that are new since the list was filled (a first import, for example).
+export async function refreshPublishers() {
+  let r;
+  try { r = await API.publishers(); } catch { return; }
+  const sel = document.getElementById('fPublisher');
+  if (!r.ok || !sel) return;
+  const seen = new Set([...sel.options].map(o => o.value));
+  r.data.forEach(p => {
+    if (seen.has(p)) return;
+    const opt = document.createElement('option');
+    opt.value = p; opt.textContent = p;
+    sel.appendChild(opt);
+  });
 }
 
 export function renderFilterChips(filters, onClear) {

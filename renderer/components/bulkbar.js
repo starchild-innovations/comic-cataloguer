@@ -3,6 +3,8 @@ import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
 import { bulkPriceSummary, exportSummary } from './messages.js';
 import { REMOVE_HINT } from './grid.js';
+import { isRunning, share } from './inflight.js';
+import { closeDrawerFor } from './drawer.js';
 
 let barEl;
 let getIds = () => [];
@@ -48,7 +50,8 @@ function mkBtn(text, handler, cls = '') {
   const b = document.createElement('button');
   if (cls) b.className = cls;
   b.textContent = text;
-  b.addEventListener('click', handler);
+  // One bulk action of a kind at a time: a double click must not start it twice.
+  b.addEventListener('click', () => { if (!isRunning('bulk', text)) share('bulk', text, handler); });
   return b;
 }
 
@@ -85,7 +88,7 @@ async function bulkEnrich() {
     t.update(done / ids.length);
   }
   t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
-  onChanged();
+  onChanged(ids);
 }
 
 async function bulkPrice() {
@@ -108,7 +111,7 @@ async function bulkPrice() {
   }
   const priced = done - skipped - failed;
   t.done(bulkPriceSummary({ total: ids.length, priced, skipped, failed, firstError }), { sticky: skipped + failed > 0 });
-  onChanged();
+  onChanged(ids);
 }
 
 async function bulkExport() {
@@ -150,6 +153,7 @@ async function bulkDelete() {
       }
     }
   });
+  closeDrawerFor(ids);
   onClear();
   onChanged();
 }

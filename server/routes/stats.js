@@ -7,11 +7,12 @@ router.get('/stats', async (_req, res, next) => {
   try {
     const match = { deletedAt: null };
 
-    const [counts, byPublisher, byYear, byStatus, totals] = await Promise.all([
+    const [counts, publishers, byPublisher, byYear, byStatus, totals] = await Promise.all([
       Comic.countDocuments(match),
+      Comic.distinct('enriched.publisher', match),
       Comic.aggregate([
         { $match: match },
-        { $group: { _id: { $ifNull: ['$enriched.publisher', 'Unknown'] }, count: { $sum: 1 }, value: { $sum: { $ifNull: ['$latestPriceSuggested', 0] } } } },
+        { $group: { _id: { $cond: [{ $in: [{ $ifNull: ['$enriched.publisher', ''] }, ['']] }, 'Unknown', '$enriched.publisher'] }, count: { $sum: 1 }, value: { $sum: { $ifNull: ['$latestPriceSuggested', 0] } } } },
         { $sort: { count: -1 } },
         { $limit: 20 }
       ]),
@@ -38,6 +39,8 @@ router.get('/stats', async (_req, res, next) => {
         total: counts,
         totalValue: totals[0]?.totalValue || 0,
         priced: totals[0]?.priced || 0,
+        // byPublisher holds the 20 biggest; this counts them all.
+        publisherCount: publishers.filter(Boolean).length,
         byPublisher,
         byYear,
         byStatus

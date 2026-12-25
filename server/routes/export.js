@@ -2,7 +2,8 @@
 import { Router } from 'express';
 import Comic from '../models/Comic.js';
 import archiver from 'archiver';
-import fs from 'node:fs/promises';
+import { findImage } from '../lib/storage.js';
+import { markOutdated } from '../lib/pricing.js';
 
 const router = Router();
 
@@ -26,15 +27,9 @@ router.post('/export', async (req, res, next) => {
     const missing = [];
     if (options.includeImages) {
       for (const d of docs) {
-        const p = options.includeImages === 'display' ? d.files?.displayPath : d.files?.thumbPath;
-        const label = comicLabel(d);
-        if (!p) { missing.push(label); continue; }
-        try {
-          await fs.access(p);
-          images.push({ p, name: `${d._id}/${options.includeImages}.jpg` });
-        } catch {
-          missing.push(label);
-        }
+        const p = await findImage(d, options.includeImages === 'display' ? 'display' : 'thumb');
+        if (p) images.push({ p, name: `${d._id}/${options.includeImages}.jpg` });
+        else missing.push(comicLabel(d));
       }
     }
 
@@ -54,7 +49,9 @@ router.post('/export', async (req, res, next) => {
       aiEnriched: d.aiEnriched,
       userEdits: d.userEdits,
       condition: d.condition,
-      pricing: d.pricing,
+      // The price the app shows now, or null when it has none.
+      latestPriceSuggested: d.latestPriceSuggested ?? null,
+      pricing: markOutdated(d),
       tags: d.tags,
       status: d.status
     }));

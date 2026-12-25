@@ -26,9 +26,10 @@ function createWindow(serverPort){
   const url = `http://localhost:${serverPort}`;
   mainWindow.loadURL(url);
   mainWindow.on('closed', () => { mainWindow = null; });
-
-  ipcMain.handle('open-external', (e, link) => shell.openExternal(link));
 }
+
+// Once for the app, not per window: on a Mac the window can be opened again.
+ipcMain.handle('open-external', (e, link) => shell.openExternal(link));
 
 // In dev, wait for the nodemon-run server on the configured port.
 async function waitForServer(port, timeoutMs = 20000){

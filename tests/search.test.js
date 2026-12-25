@@ -103,3 +103,10 @@ test('an empty search, or a bare dash, searches nothing', async () => {
     assert.deepStrictEqual(await searchConditions(q, findText), []);
   }
 });
+
+test('a dash with a hyphenated name leaves out that name, not every part of it', async () => {
+  assert.deepStrictEqual(await find('-spider-man'), ['bat423', 'bat428', 'bat404', 'bat1423', 'x2099', 'ff48']);
+  const asked = [];
+  await searchConditions('-spider-man -batman', async (s) => { asked.push(s); return []; });
+  assert.deepStrictEqual(asked, ['"spider-man"', 'batman']);
+});

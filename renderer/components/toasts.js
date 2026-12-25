@@ -37,10 +37,10 @@ export function toast(msg, opts = {}) {
   }
 
   // A failure stays until it is closed, so there is time to read why.
-  function makeSticky() {
+  function makeSticky(isError = true) {
     if (el.querySelector('.toast-close')) return;
-    el.classList.add('toast-error');
-    el.setAttribute('role', 'alert');
+    if (isError) el.classList.add('toast-error');
+    el.setAttribute('role', isError ? 'alert' : 'status');
     const close = document.createElement('button');
     close.className = 'toast-close';
     close.textContent = 'Close';
@@ -49,8 +49,9 @@ export function toast(msg, opts = {}) {
   }
 
   let timer;
-  if (opts.sticky) {
-    makeSticky();
+  if (opts.sticky || opts.keep) {
+    // keep: a notice that stays like a failure does, without looking like one.
+    makeSticky(!!opts.sticky);
   } else if (opts.progress) {
     let v = 0;
     timer = setInterval(() => { v = Math.min(95, v + 3); progressInner.style.width = v + '%'; }, 120);
@@ -68,7 +69,7 @@ export function toast(msg, opts = {}) {
         clearInterval(timer);
         progressInner.style.width = '100%';
         text.textContent = m;
-        if (doneOpts.sticky) makeSticky();
+        if (doneOpts.sticky || doneOpts.keep) makeSticky(!!doneOpts.sticky);
         else setTimeout(() => el.remove(), 1200);
       } else {
         text.textContent = m;

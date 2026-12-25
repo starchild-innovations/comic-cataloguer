@@ -3,17 +3,23 @@ import { toast } from './toasts.js';
 import { openModal, isModalOpen } from './modal.js';
 import { getSettings, pricingModeParam } from './settings.js';
 import { PRICE_OUTDATED } from './messages.js';
+import { changedSince, changedFields } from './formChanges.js';
+import { isRunning, share } from './inflight.js';
 
 let currentId = null;
 let currentOnUpdated = null;
 let currentReady = false; // true once form fields are mounted
 let currentData = null;
+let filled = null;         // the form as it was last filled or saved: { values, texts }
 let opener = null;        // what had focus before the drawer opened, to return to on close
 
 const FIELD_LABELS = {
   title: 'title', series: 'series', issueNumber: 'issue #', publisher: 'publisher',
   coverDate: 'cover date', primaryCharacters: 'characters', variant: 'variant label', barcode: 'barcode'
 };
+
+// The form fields that say what the comic is, as opposed to tags, condition and hint.
+const DETAIL_FIELDS = ['title', 'series', 'issueNumber', 'publisher', 'coverDate', 'primaryCharacters', 'variantLabel', 'barcode'];
 
 export async function initDrawer(id, onUpdated, { focus = true } = {}) {
   currentId = id;
@@ -37,22 +43,71 @@ export async function initDrawer(id, onUpdated, { focus = true } = {}) {
     return;
   }
 
-  currentData = data;
-  const meta = { ...(data.enriched || {}), ...(data.userEdits || {}) };
-
-  wrap.replaceChildren(
-    buildHeader(id, meta, data),
-    buildEditorSection(meta, data),
-    buildPricingSection(data.pricing || [], Number.isFinite(data.latestPriceSuggested)),
-    buildAuditSection(data.audit || [])
-  );
-  currentReady = true;
+  mount(data);
   // Keyboard users land in the drawer, not at the end of the grid. The drawer
   // itself takes focus (not a field), so the S, P and L shortcuts still work.
   if (focus) {
     wrap.setAttribute('tabindex', '-1');
     wrap.focus({ preventScroll: true });
   }
+}
+
+// Fills the drawer from a comic as the server holds it.
+function mount(data) {
+  currentData = data;
+  const meta = { ...(data.enriched || {}), ...(data.userEdits || {}) };
+  document.getElementById('drawer').replaceChildren(
+    buildHeader(data._id, meta, data),
+    buildEditorSection(meta, data),
+    buildPricingSection(data.pricing || [], Number.isFinite(data.latestPriceSuggested)),
+    buildAuditSection(data.audit || [])
+  );
+  filled = { values: collect(), texts: fieldTexts() };
+  // A comic with no saved condition shows the default from Settings: saving stores it.
+  if (data.condition?.rating == null) filled.values.condition = null;
+  currentReady = true;
+}
+
+// Shows the comic's new details without losing what the user is typing: fields changed
+// and not saved yet keep their text, and so do the focus and an open listing draft.
+function remount(data) {
+  if (!data || currentId !== data._id || !currentReady) return;
+  const wrap = document.getElementById('drawer');
+  const texts = fieldTexts();
+  const typed = changedFields(filled.texts, texts);
+  const active = wrap.contains(document.activeElement) ? document.activeElement : null;
+  const focusOn = active && (active.name ? `[name="${active.name}"]` : active.dataset.act && `[data-act="${active.dataset.act}"]`);
+  const caret = active && active.type === 'text' ? [active.selectionStart, active.selectionEnd] : null;
+  const scroll = wrap.scrollTop;
+  const pane = document.getElementById('listingPane');
+  const sameComic = ['title', 'series', 'issueNumber'].every(k => (currentData.enriched?.[k] || '') === (data.enriched?.[k] || ''));
+
+  mount(data);
+  for (const name of typed) {
+    const node = wrap.querySelector(`[name="${name}"]`);
+    if (node) node.value = texts[name];
+  }
+  if (pane && pane.classList.contains('open') && sameComic) document.getElementById('listingPane').replaceWith(pane);
+  wrap.scrollTop = scroll;
+  const target = active === wrap ? wrap : focusOn && wrap.querySelector(focusOn);
+  if (target) {
+    target.focus({ preventScroll: true });
+    if (caret && caret[0] != null) target.setSelectionRange(caret[0], caret[1]);
+  }
+}
+
+// One of these comics was read or priced from its card, the bulk bar or an import.
+export async function refreshDrawer(ids = []) {
+  const id = currentId;
+  if (!id || !currentReady || !ids.includes(id)) return;
+  let r;
+  try { r = await API.getComic(id); } catch { return; }
+  if (r.ok) remount(r.data);
+}
+
+// These comics were removed from the library: the drawer must not go on acting on one.
+export function closeDrawerFor(ids = []) {
+  if (currentId && ids.includes(currentId)) closeDrawer();
 }
 
 export function closeDrawer() {
@@ -62,6 +117,7 @@ export function closeDrawer() {
   currentId = null;
   currentReady = false;
   currentData = null;
+  filled = null;
   // Back to the card (or whatever) that opened it, if it is still on the page.
   const back = opener;
   opener = null;
@@ -92,17 +148,35 @@ function saveCurrent() { if (currentId && currentReady) doSave(currentId, curren
 function priceCurrent() { if (currentId && currentReady) doPrice(currentId, currentOnUpdated); }
 function listingCurrent() { if (currentId && currentReady) doListing(currentId); }
 
+// Saves only the fields the user changed since the drawer was filled, then shows the
+// comic as saved: a correction can hide the summary and drop the price.
+async function saveChanges(id) {
+  const submitted = { values: collect(), texts: fieldTexts() };
+  const res = await API.updateComic(id, changedSince(filled.values, submitted.values));
+  if (res.ok && currentId === id && currentReady) {
+    filled = submitted;
+    remount(res.data);
+  }
+  return res;
+}
+
 async function doSave(id, onUpdated) {
-  const payload = collect();
-  const res = await API.updateComic(id, payload);
+  const res = await saveChanges(id);
   if (res.ok) toast('Saved');
   else toast(res.error || 'Save failed', { sticky: true });
   onUpdated && onUpdated();
 }
 
-async function doPrice(id, onUpdated) {
+// Save, then the AI action. The lock covers both steps, so a second press or click
+// before the first has finished does not pay for the same thing twice.
+function doPrice(id, onUpdated) {
+  if (isRunning('drawer-price', id) || isRunning('price', id)) return toast('This comic is already being priced.');
+  return share('drawer-price', id, () => savedPrice(id, onUpdated));
+}
+
+async function savedPrice(id, onUpdated) {
   // Save the form first, so the price uses the details and condition shown.
-  const saved = await API.updateComic(id, collect());
+  const saved = await saveChanges(id);
   if (!saved.ok) return toast(saved.error || 'Could not save your changes, so the comic was not priced.', { sticky: true });
   const ratingEl = document.querySelector('[name=condition]');
   const rating = Number((ratingEl && ratingEl.value) || 7);
@@ -111,12 +185,17 @@ async function doPrice(id, onUpdated) {
   const res = await API.price(id, { condition: { rating, notes: '' }, mode: pricingModeParam(settings) });
   t.done(res.ok ? 'Priced' : (res.error || 'Pricing failed'), { sticky: !res.ok });
   onUpdated && onUpdated();
-  if (res.ok && currentId === id) initDrawer(id, onUpdated, { focus: false });
+  if (res.ok) remount(res.data);
 }
 
-async function doListing(id) {
+function doListing(id) {
+  if (isRunning('drawer-listing', id)) return toast('A listing is already being drafted.');
+  return share('drawer-listing', id, () => savedListing(id));
+}
+
+async function savedListing(id) {
   // Save the form first, so the listing uses the details shown (as Price does).
-  const saved = await API.updateComic(id, collect());
+  const saved = await saveChanges(id);
   if (!saved.ok) return toast(saved.error || 'Could not save your changes, so no listing was drafted.', { sticky: true });
   if (currentOnUpdated) currentOnUpdated();
   const t = toast('Drafting listing…', { progress: true });
@@ -129,19 +208,29 @@ async function doListing(id) {
 async function doReEnrich(id) {
   const hintEl = document.querySelector('[name=hint]');
   const hint = hintEl ? hintEl.value.trim() : '';
-  // Saved corrections normally win over a new reading; Re-enrich here replaces them, after asking.
-  const edited = Object.keys((currentData && currentData.userEdits) || {});
-  let dropEdits = false;
+  if (isRunning('enrich', id)) return toast('This cover is already being read.');
+  // Saved corrections normally win over a new reading; Re-enrich here replaces them, after
+  // asking. That goes for details typed and not saved yet too.
+  const asked = { values: collect(), texts: fieldTexts() };
+  const unsaved = Object.keys(changedSince(filled.values, asked.values).userEdits || {});
+  const saved = Object.keys((currentData && currentData.userEdits) || {});
+  const edited = [...new Set([...saved, ...unsaved])];
+  const dropEdits = saved.length > 0;
   if (edited.length) {
     const names = edited.map(k => FIELD_LABELS[k] || k).join(', ');
     if (!window.confirm(`Re-enrich replaces your corrections (${names}) with a new reading of the cover. Continue?`)) return;
-    dropEdits = true;
   }
   const t = toast('Enriching…', { progress: true });
   const res = await API.enrich(id, { hint, dropEdits });
   t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
   if (currentOnUpdated) currentOnUpdated();
-  if (res.ok && currentId === id) initDrawer(id, currentOnUpdated, { focus: false });
+  if (res.ok && currentId === id && currentReady) {
+    // The user agreed to replace these details; tags, condition and anything typed
+    // while the cover was being read stay.
+    for (const name of DETAIL_FIELDS) filled.texts[name] = asked.texts[name];
+    filled.texts.hint = asked.texts.hint;
+    remount(res.data);
+  }
 }
 
 document.addEventListener('shortcut:save', saveCurrent);
@@ -220,10 +309,10 @@ function buildEditorSection(meta, data) {
 
   // Re-enrich hint
   const hintWrap = el('div', { class: 'field' });
-  hintWrap.appendChild(el('div', { class: 'label' }, 'Re-enrich hint (optional)'));
+  hintWrap.appendChild(el('label', { class: 'label', for: 'd-hint' }, 'Re-enrich hint (optional)'));
   const hintRow = el('div', { style: 'display:flex; gap:8px' });
-  const hint = el('input', { class: 'input', name: 'hint', type: 'text', placeholder: 'e.g. "Detective Comics, golden age"' });
-  const reBtn = el('button', { class: 'btn-secondary' }, 'Re-enrich');
+  const hint = el('input', { class: 'input', name: 'hint', id: 'd-hint', type: 'text', placeholder: 'e.g. "Detective Comics, golden age"' });
+  const reBtn = el('button', { class: 'btn-secondary', 'data-act': 'reenrich' }, 'Re-enrich');
   reBtn.addEventListener('click', () => doReEnrich(currentId));
   hintRow.append(hint, reBtn);
   hintWrap.appendChild(hintRow);
@@ -231,9 +320,9 @@ function buildEditorSection(meta, data) {
 
   // Action buttons
   const buttons = el('div', { style: 'display:flex; gap:8px; margin-top:10px; flex-wrap:wrap' });
-  const saveBtn = el('button', {}, 'Save (S)');
-  const priceBtn = el('button', {}, 'Price (P)');
-  const listingBtn = el('button', {}, 'Listing (L)');
+  const saveBtn = el('button', { 'data-act': 'save' }, 'Save (S)');
+  const priceBtn = el('button', { 'data-act': 'price' }, 'Price (P)');
+  const listingBtn = el('button', { 'data-act': 'listing' }, 'Listing (L)');
   saveBtn.addEventListener('click', () => doSave(currentId, currentOnUpdated));
   priceBtn.addEventListener('click', () => doPrice(currentId, currentOnUpdated));
   listingBtn.addEventListener('click', () => doListing(currentId));
@@ -254,22 +343,22 @@ function showListingPane(listing) {
   pane.classList.add('open');
 
   const titleField = el('div', { class: 'field' });
-  titleField.appendChild(el('div', { class: 'label' }, 'Title'));
-  const titleIn = el('input', { class: 'input', name: 'lstTitle' });
+  titleField.appendChild(el('label', { class: 'label', for: 'd-lstTitle' }, 'Title'));
+  const titleIn = el('input', { class: 'input', id: 'd-lstTitle', name: 'lstTitle' });
   titleIn.value = listing.title || '';
   titleField.appendChild(titleIn);
   pane.appendChild(titleField);
 
   const bulletsField = el('div', { class: 'field' });
-  bulletsField.appendChild(el('div', { class: 'label' }, 'Bullets (one per line)'));
-  const bulletsIn = el('textarea', { class: 'input', name: 'lstBullets', rows: '5' });
+  bulletsField.appendChild(el('label', { class: 'label', for: 'd-lstBullets' }, 'Bullets (one per line)'));
+  const bulletsIn = el('textarea', { class: 'input', id: 'd-lstBullets', name: 'lstBullets', rows: '5' });
   bulletsIn.value = asList(listing.bullets).join('\n');
   bulletsField.appendChild(bulletsIn);
   pane.appendChild(bulletsField);
 
   const tagsField = el('div', { class: 'field' });
-  tagsField.appendChild(el('div', { class: 'label' }, 'Hashtags (space-separated)'));
-  const tagsIn = el('input', { class: 'input', name: 'lstTags' });
+  tagsField.appendChild(el('label', { class: 'label', for: 'd-lstTags' }, 'Hashtags (space-separated)'));
+  const tagsIn = el('input', { class: 'input', id: 'd-lstTags', name: 'lstTags' });
   tagsIn.value = asList(listing.hashtags).join(' ');
   tagsField.appendChild(tagsIn);
   pane.appendChild(tagsField);
@@ -431,7 +520,7 @@ function buildAuditSection(audit) {
 
 function field(label, name, value = '', type = 'text', aiValue) {
   const wrap = el('div', { class: 'field' });
-  const labelEl = el('div', { class: 'label' });
+  const labelEl = el('label', { class: 'label', for: `d-${name}` });
   labelEl.appendChild(document.createTextNode(label));
   if (aiValue !== undefined && aiValue !== null && String(aiValue) !== '') {
     const same = String(aiValue) === String(value ?? '');
@@ -439,7 +528,7 @@ function field(label, name, value = '', type = 'text', aiValue) {
     labelEl.appendChild(badge);
   }
   wrap.appendChild(labelEl);
-  const input = el('input', { class: 'input', name, type });
+  const input = el('input', { class: 'input', name, type, id: `d-${name}`, 'aria-label': label });
   input.value = value == null ? '' : String(value);
   wrap.appendChild(input);
   return wrap;
@@ -447,8 +536,8 @@ function field(label, name, value = '', type = 'text', aiValue) {
 
 function area(label, name, value = '') {
   const wrap = el('div', { class: 'field' });
-  wrap.appendChild(el('div', { class: 'label' }, label));
-  const ta = el('textarea', { class: 'input', name, rows: '3' });
+  wrap.appendChild(el('label', { class: 'label', for: `d-${name}` }, label));
+  const ta = el('textarea', { class: 'input', name, rows: '3', id: `d-${name}` });
   ta.value = value == null ? '' : String(value);
   wrap.appendChild(ta);
   return wrap;
@@ -467,6 +556,12 @@ function el(tag, attrs = {}, text) {
 
 function sectionWithText(text) {
   return el('div', { class: 'section' }, text);
+}
+
+// The text in each of the form's own fields (not the listing draft's).
+function fieldTexts() {
+  const names = [...DETAIL_FIELDS, 'tags', 'condition', 'hint'];
+  return Object.fromEntries(names.map(n => [n, document.querySelector(`#drawer [name=${n}]`)?.value ?? '']));
 }
 
 function collect() {

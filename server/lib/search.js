@@ -57,7 +57,10 @@ export async function searchConditions(q, findText) {
   for (const n of numbers) all.push(numberCondition(n));
 
   for (const term of exclude) {
-    all.push({ _id: { $nin: await findText(term) } });
+    // MongoDB splits "spider-man" into "spider" and "man", which would leave out
+    // Iron Man too, so a word with anything inside it is looked up as a phrase.
+    const whole = !term.startsWith('"') && /[\p{L}\p{N}][^\p{L}\p{N}]+[\p{L}\p{N}]/u.test(term);
+    all.push({ _id: { $nin: await findText(whole ? `"${term.replace(/"/g, '')}"` : term) } });
     const number = NUMBER.exec(term)?.[1];
     if (number) all.push({ $nor: [numberCondition({ value: number })] });
   }

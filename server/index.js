@@ -22,6 +22,7 @@ import errorMiddleware, { apiNotFound } from './middleware/error.js';
 import { createLocalGuard } from './middleware/localGuard.js';
 import filesRoutes from './routes/files.js';
 import { migrateEditedDetails } from './lib/editsMigration.js';
+import { clearOldUploads } from './lib/storage.js';
 
 
 dotenv.config();
@@ -39,7 +40,9 @@ export async function spawnServer(){
   const app = express();
 
   // Security & JSON
-  app.use(helmet());
+  // This server speaks plain http. Helmet's default would tell the browser to fetch the
+  // page's own CSS and scripts over https, which leaves an ALLOWED_HOSTS name blank.
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   // Right host only (DNS rebinding), and no uploads or changes from other sites.
   const allowedHosts = (process.env.ALLOWED_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean);
   app.use(createLocalGuard({ allowedHosts }));
@@ -105,6 +108,7 @@ export async function spawnServer(){
       }
     });
   });
+  await clearOldUploads();
   return serverRef;
 }
 

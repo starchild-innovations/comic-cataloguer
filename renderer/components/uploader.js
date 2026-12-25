@@ -2,6 +2,7 @@ import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings } from './settings.js';
 import { sortFiles, skippedNames } from './importFilter.js';
+import { lookAlikeNotice } from './messages.js';
 
 const BATCH = 50;                    // the server takes at most 50 files per request
 
@@ -111,11 +112,12 @@ async function importFiles(files, onDone, inputEl) {
   if (!res) return;
 
   // Covers that look like one already in the collection: offer to keep a second copy.
-  const similarNames = new Set(res.duplicates.filter(d => d.similar).map(d => d.filename));
-  const similarFiles = list.filter(f => similarNames.has(f.name));
-  if (similarFiles.length) {
-    toast(`${similarFiles.length} cover${similarFiles.length === 1 ? ' looks' : 's look'} like a comic you already have.`, {
-      ttl: 15000,
+  // The notice stays until it is closed: a big import can finish while nobody is looking.
+  const similar = res.duplicates.filter(d => d.similar);
+  const similarFiles = similar.map(d => d.file).filter(Boolean);
+  if (similar.length) {
+    toast(lookAlikeNotice(similar), {
+      keep: true,
       action: {
         label: 'Import anyway',
         handler: async () => {
@@ -144,7 +146,8 @@ async function uploadInBatches(list, opts = {}) {
     const chunk = list.slice(i, i + BATCH);
     const r = await API.uploadFiles(chunk, frac => t.update((i + frac * chunk.length) / list.length), opts);
     res.data.push(...(r.data || []));
-    res.duplicates.push(...(r.duplicates || []));
+    // position is the file's place in this request.
+    res.duplicates.push(...(r.duplicates || []).map(d => ({ ...d, file: chunk[d.position] })));
     res.restored.push(...(r.restored || []));
     if (r.errors && r.errors.length) res.errors.push(...r.errors);
     else if (!r.ok) chunk.forEach(f => res.errors.push({ filename: f.name, reason: r.error || 'Import failed' }));
@@ -152,6 +155,8 @@ async function uploadInBatches(list, opts = {}) {
 
   const created = res.data.length;
   const dupes = res.duplicates.length;
+  const similar = res.duplicates.filter(d => d.similar).length;
+  const exact = dupes - similar;
   const restored = res.restored.length;
   const failed = res.errors.length;
   if (!created && !dupes && !restored) {
@@ -160,10 +165,11 @@ async function uploadInBatches(list, opts = {}) {
     return null;
   }
   const parts = [`Imported ${created}`];
-  if (dupes) parts.push(`${dupes} duplicate${dupes === 1 ? '' : 's'} skipped`);
+  if (exact) parts.push(`${exact} already in the library`);
+  if (similar) parts.push(`${similar} look-alike${similar === 1 ? '' : 's'} skipped`);
   if (restored) parts.push(`${restored} restored`);
   if (failed) parts.push(`${failed} failed (${res.errors[0].filename}: ${res.errors[0].reason})`);
-  t.done(parts.join(' • '), { sticky: failed > 0 });
+  t.done(parts.join(' • '), { sticky: failed > 0, keep: dupes > 0 });
   return res;
 }
 
@@ -180,5 +186,5 @@ async function autoEnrichBatch(ids, onDone) {
   }
   // Say why ("OpenAI rejected the API key..."), not only how many failed.
   t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
-  onDone && onDone();
+  onDone && onDone(ids);
 }

@@ -15,6 +15,15 @@ export function exportSummary({ selected, comics, missingImages = 0 }) {
   return `Exported ${comics} ${comics === 1 ? 'comic' : 'comics'}${notes.length ? ` (${notes.join('; ')})` : ''}`;
 }
 
+// The notice for photos left out because they look like comics already in the library.
+// Each is { filename, matches }, where matches is the name of the comic it looked like.
+export function lookAlikeNotice(skipped, max = 5) {
+  const names = skipped.slice(0, max).map(s => `${s.filename} (looks like ${s.matches || 'a comic with no title yet'})`);
+  const more = skipped.length - names.length;
+  return `${skipped.length} ${skipped.length === 1 ? 'photo was' : 'photos were'} not imported, because ${skipped.length === 1 ? 'it looks like a comic' : 'they look like comics'} you already have: `
+    + `${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Different issues can share a cover layout, so check before you close this.`;
+}
+
 // The line a bulk price ends with. Comics with nothing to price from are skipped, not failed.
 export function bulkPriceSummary({ total, priced, skipped = 0, failed = 0, firstError = '' }) {
   const notes = [];

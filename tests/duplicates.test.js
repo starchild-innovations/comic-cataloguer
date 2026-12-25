@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { findDuplicate } from '../server/lib/duplicates.js';
+import { findDuplicate, whichCopyToRemove } from '../server/lib/duplicates.js';
 
 // A stand-in for the Comic model holding one imported cover.
 function collection(docs) {
   return {
-    findOne: async (q) => docs.find(d => d.fileHash === q.fileHash) || null,
+    findOne: async (q) => docs.find(d => d.fileHash === q.fileHash && (q.deletedAt === undefined || !d.deletedAt)) || null,
     find: (q) => ({ lean: async () => docs.filter(d => d.imageHash && (!q || q.deletedAt !== null || !d.deletedAt)) }),
     findById: async (id) => docs.find(d => d._id === id) || null
   };
@@ -45,4 +45,19 @@ test('a new photo of a deleted comic is not matched to it; only the very same fi
   const exact = await findDuplicate(Comic, { fileHash: 'aaa', imageHash: deleted.imageHash, allowSimilar: false });
   assert.strictEqual(exact.kind, 'fileHash');
   assert.strictEqual(exact.doc._id, 'c1');
+});
+
+test('of two comics with the same file, the one still in the collection is matched', async () => {
+  const Comic = collection([{ ...spidey, _id: 'old', deletedAt: new Date() }, { ...spidey, _id: 'live' }]);
+  assert.strictEqual((await findDuplicate(Comic, { fileHash: 'aaa' })).doc._id, 'live');
+});
+
+test('the copy with the user\'s work is the one that stays', () => {
+  const plain = { status: 'enriched', userEdits: {}, pricing: [], tags: [] };
+  assert.strictEqual(whichCopyToRemove(plain, plain), 'second');
+  for (const work of [{ userEdits: { title: 'x' } }, { latestPriceSuggested: 40 }, { tags: ['box 4'] }, { condition: { rating: 9 } }, { status: 'listed' }]) {
+    assert.strictEqual(whichCopyToRemove(plain, { ...plain, ...work }), 'first');
+    assert.strictEqual(whichCopyToRemove({ ...plain, ...work }, plain), 'second');
+    assert.strictEqual(whichCopyToRemove({ ...plain, ...work }, { ...plain, ...work }), null);
+  }
 });

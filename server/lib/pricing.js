@@ -46,6 +46,7 @@ export function applyPriceMode(llm = {}, mode = 'balanced') {
   if (mult > 1) factors.push('Aggressive setting (+10%)');
   return {
     suggested: r(s), low: r(low), mid: r(mid), high: r(high), factors,
-    confidence: Math.min(1, Math.max(0.4, Number.isFinite(llm.confidence) ? llm.confidence : 0.6))
+    // As the AI stated it (0 to 1), or null when it stated none.
+    confidence: Number.isFinite(llm.confidence) ? Math.min(1, Math.max(0, llm.confidence)) : null
   };
 }

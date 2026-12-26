@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import fs from 'node:fs/promises';
 import 'dotenv/config';
+import { DEFAULT_MODEL } from './models.js';
 
 export const OPENAI_TIMEOUT_MS = 90_000;
 
@@ -36,6 +37,7 @@ export function refusalOf(resp) {
 function declined(what, refusal) {
   const err = new Error(`OpenAI declined to ${what}${refusal ? ` ("${trim(refusal, 160)}")` : ''}. Nothing was changed.`);
   err.status = 502;
+  err.answered = true;
   return err;
 }
 
@@ -47,16 +49,27 @@ async function ask(call) {
     if (!(e instanceof SyntaxError) && e?.type !== 'invalid-json') throw e;
     const err = new Error('OpenAI sent a reply the app could not read. Nothing was changed. Try again.');
     err.status = 502;
+    err.answered = true;
     err.cause = e;
     throw err;
   }
+}
+
+// GPT-6 Luna reasons before it answers unless it is told not to. The jobs here are short
+// look-ups that never used reasoning: 'none' keeps them quick, adds no hidden tokens to
+// the bill, and is what lets the low temperature below through. Many other models refuse
+// 'none', or the setting itself, so only this one is sent it.
+export function effortFor(model) {
+  return /^gpt-6-luna(-\d{4}-\d{2}-\d{2})?$/.test(model) ? 'none' : undefined;
 }
 
 // Prices and listings ask for steady answers with a low temperature. Some models take
 // only their own; those are asked again without it, and it is left out from then on.
 const ownTemperature = new Set();
 async function chat(body) {
-  const send = (extra) => ask(() => getClient().chat.completions.create({ ...body, ...extra }));
+  const effort = effortFor(body.model);
+  const base = effort ? { ...body, reasoning_effort: effort } : body;
+  const send = (extra) => ask(() => getClient().chat.completions.create({ ...base, ...extra }));
   if (ownTemperature.has(body.model)) return send({});
   try { return await send({ temperature: 0.2 }); }
   catch (e) {
@@ -120,11 +133,11 @@ export function normalizePriceJSON(obj) {
   }
   if (!obj.factors) obj.factors = [];
 
-  // confidence: map strings to numbers
+  // confidence: map strings to numbers. An estimate that states none gets none.
   if (typeof obj.confidence === 'string') {
     const m = { low: 0.4, medium: 0.6, high: 0.8 };
-    const key = obj.confidence.toLowerCase();
-    obj.confidence = m[key] ?? 0.6;
+    const key = obj.confidence.trim().toLowerCase();
+    obj.confidence = m[key] ?? (key ? Number(key) : null);
   }
   // coerce numeric fields
   ['suggested','low','mid','high','confidence'].forEach(k => {
@@ -142,7 +155,7 @@ export function normalizePriceJSON(obj) {
   if (!isFinite(obj.low)) obj.low = Math.round(obj.suggested * 0.8);
   if (!isFinite(obj.high)) obj.high = Math.round(obj.suggested * 1.25);
   if (!isFinite(obj.mid)) obj.mid = Math.round((obj.low + obj.high) / 2);
-  if (!isFinite(obj.confidence)) obj.confidence = 0.6;
+  if (!Number.isFinite(obj.confidence)) obj.confidence = null;
 
   return obj;
 }
@@ -166,8 +179,8 @@ export function normalizeListingJSON(obj) {
 
 export function getModels(){
   const m = {
-    vision: process.env.OPENAI_MODEL_VISION || 'gpt-4o',
-    text: process.env.OPENAI_MODEL_TEXT || 'gpt-4o-mini'
+    vision: process.env.OPENAI_MODEL_VISION || DEFAULT_MODEL,
+    text: process.env.OPENAI_MODEL_TEXT || DEFAULT_MODEL
   };
   log('Models:', m);
   return m;
@@ -194,9 +207,11 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
 
   log('visionEnrich → request', { model: vision, displayPath, ocrLen: (ocrText || '').length });
 
+  const effort = effortFor(vision);
   async function callResponses(withNewStyle){
     const base = {
       model: vision,
+      ...(effort ? { reasoning: { effort } } : {}),
       input: [
         { role: 'system', content: system },
         { role: 'user', content: userContent }

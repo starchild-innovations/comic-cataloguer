@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { describeOpenAIError } from '../server/middleware/error.js';
+import { applyPriceMode } from '../server/lib/pricing.js';
 
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'test-key-not-used';
 const { normalizePriceJSON } = await import('../server/lib/openai.js');
@@ -21,6 +22,17 @@ test('a reply without a price is no price, not $12', () => {
   assert.strictEqual(normalizePriceJSON({ factors: ['x'], confidence: 'high' }), null);
   assert.strictEqual(normalizePriceJSON({ low: 10, high: 30 }).suggested, 20);
   assert.strictEqual(normalizePriceJSON({ suggested: '45' }).suggested, 45);
+});
+
+test('a price keeps the confidence the AI stated, and none is made up', () => {
+  const stated = (confidence) => applyPriceMode(normalizePriceJSON({ suggested: 40, confidence })).confidence;
+  for (const none of [undefined, null, '', 'not sure', NaN, {}]) assert.strictEqual(stated(none), null, String(none));
+  assert.strictEqual(stated(0.1), 0.1);
+  assert.strictEqual(stated(0), 0);
+  assert.strictEqual(stated('0.25'), 0.25);
+  assert.strictEqual(stated('low'), 0.4);
+  assert.strictEqual(stated('High'), 0.8);
+  assert.strictEqual(stated(1.4), 1);
 });
 
 test('an estimate of $0 is no price, not $1', () => {

@@ -17,11 +17,37 @@ export function exportSummary({ selected, comics, missingImages = 0 }) {
 
 // The notice for photos left out because they look like comics already in the library.
 // Each is { filename, matches }, where matches is the name of the comic it looked like.
-export function lookAlikeNotice(skipped, max = 5) {
-  const names = skipped.slice(0, max).map(s => `${s.filename} (looks like ${s.matches || 'a comic with no title yet'})`);
-  const more = skipped.length - names.length;
+// All of them are named: the notice is the only place that says which photos were left out.
+export function lookAlikeNotice(skipped) {
+  const names = skipped.map(s => `${s.filename} (looks like ${s.matches || 'a comic with no title yet'})`);
   return `${skipped.length} ${skipped.length === 1 ? 'photo was' : 'photos were'} not imported, because ${skipped.length === 1 ? 'it looks like a comic' : 'they look like comics'} you already have: `
-    + `${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}. Different issues can share a cover layout, so check before you close this.`;
+    + `${names.join(', ')}. Different issues can share a cover layout, so check before you close this.`;
+}
+
+// The drawer's fields, as they are named to the user.
+export const FIELD_LABELS = {
+  title: 'title', series: 'series', issueNumber: 'issue #', publisher: 'publisher',
+  coverDate: 'cover date', primaryCharacters: 'characters', variant: 'variant label', barcode: 'barcode'
+};
+
+// The corrections that won over a new reading of the cover: after a reading, userEdits
+// holds only the fields where the two differ. Older versions could also save a blank as a
+// correction, so a reading can succeed and still show nothing new.
+export const keptCorrections = (comic) => Object.keys((comic && comic.userEdits) || {}).map(k => FIELD_LABELS[k] || k);
+
+// What Enrich on a card says when it worked.
+export function enrichedMessage(comic) {
+  const kept = keptCorrections(comic);
+  if (!kept.length) return 'Enriched';
+  return `The cover was read, but your saved corrections were kept (${kept.join(', ')}). To replace them with a new reading, open the comic and use Re-enrich.`;
+}
+
+// The line a bulk Enrich ends with. kept is how many of those read kept a correction.
+export function bulkEnrichSummary({ total, failed = 0, kept = 0, firstError = '' }) {
+  const notes = [];
+  if (kept) notes.push(`${kept} kept your corrections; to replace them, open a comic and use Re-enrich`);
+  if (failed) notes.push(`${failed} failed${firstError ? `: ${firstError}` : ''}`);
+  return `Enriched ${total - failed}/${total}${notes.length ? ` (${notes.join('; ')})` : ''}`;
 }
 
 // The line a bulk price ends with. Comics with nothing to price from are skipped, not failed.

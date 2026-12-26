@@ -22,7 +22,7 @@ test('parallel cover reads cannot pass the daily limit, and each one is counted'
   assert.deepStrictEqual(results.map(r => r.allowed), [true, true, false, false, false]);
   assert.deepStrictEqual(await canEnrich(), { allowed: false, remaining: 0 });
 
-  // A read that failed gives its place back.
+  // A read OpenAI did not answer gives its place back.
   await releaseEnrich();
   assert.deepStrictEqual(await canEnrich(), { allowed: true, remaining: 1 });
 });

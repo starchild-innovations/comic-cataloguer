@@ -8,12 +8,14 @@ import express from 'express';
 
 // A stand-in for OpenAI's Responses API, so no test calls the real one.
 let reply = '{}';
+let raw = null; // { status, body }: sent as it is, in place of a normal reply
 let calls = 0;
 const openai = http.createServer((req, res) => {
   req.on('data', () => {});
   req.on('end', () => {
     calls++;
-    res.writeHead(200, { 'content-type': 'application/json' });
+    res.writeHead(raw?.status || 200, { 'content-type': 'application/json' });
+    if (raw) return res.end(raw.body);
     res.end(JSON.stringify({
       id: 'r', object: 'response', model: 'm', status: 'completed',
       output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply, annotations: [] }] }]
@@ -25,7 +27,7 @@ process.env.OPENAI_API_KEY = 'test';
 process.env.OPENAI_BASE_URL = `http://127.0.0.1:${openai.address().port}/v1`;
 process.env.NODE_ENV = 'test';
 process.env.ENABLE_OCR = 'false';
-process.env.DAILY_ENRICH_LIMIT = '10';
+process.env.DAILY_ENRICH_LIMIT = '20';
 
 // The daily counter lives in ./data relative to where the app runs; use a scratch folder.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-enrich-'));
@@ -36,6 +38,7 @@ process.chdir(dir);
 const { default: Comic } = await import('../server/models/Comic.js');
 const { default: enrichRoutes } = await import('../server/routes/enrich.js');
 const { canEnrich } = await import('../server/lib/limits.js');
+const { default: errorMiddleware } = await import('../server/middleware/error.js');
 process.chdir(startDir);
 
 // One comic kept in memory in place of MongoDB.
@@ -56,6 +59,7 @@ Comic.findById = async () => {
 const app = express();
 app.use(express.json());
 app.use('/api', enrichRoutes);
+app.use(errorMiddleware);
 const server = await new Promise(r => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
 const enrich = async (body = {}) => {
   const r = await fetch(`http://127.0.0.1:${server.address().port}/api/enrich/1`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -65,7 +69,7 @@ test.after(() => {
   server.close(); server.closeAllConnections(); openai.close(); openai.closeAllConnections();
   fs.rmSync(dir, { recursive: true, force: true });
 });
-test.beforeEach(() => { calls = 0; saves = 0; });
+test.beforeEach(() => { calls = 0; saves = 0; raw = null; });
 
 const fresh = () => ({ _id: '1', status: 'new', files: { displayPath: cover }, userEdits: {}, tags: [], pricing: [], audit: [] });
 const priced = () => ({
@@ -76,7 +80,7 @@ const priced = () => ({
   pricing: [{ suggested: 40, low: 30, mid: 40, high: 55 }], latestPriceSuggested: 40
 });
 
-test('a cover read with no title or series changes nothing on a new comic, and is not counted', async () => {
+test('a cover read with no title or series changes nothing on a new comic, and is counted', async () => {
   for (const text of ['{}', '{"title":null,"series":"  ","publisher":"Marvel","confidence":0.9}']) {
     reply = text;
     stored = fresh();
@@ -88,9 +92,47 @@ test('a cover read with no title or series changes nothing on a new comic, and i
     assert.match(r.error, /no title or series, so nothing was changed/);
     assert.strictEqual(saves, 0);
     assert.deepStrictEqual(stored, before);
-    assert.strictEqual((await canEnrich()).remaining, left);
+    // OpenAI answered, so it is billed and uses up one of today's reads.
+    assert.strictEqual((await canEnrich()).remaining, left - 1);
   }
   assert.strictEqual(calls, 2);
+});
+
+test('every read OpenAI answers is counted; one it gives an error for is not', async () => {
+  const message = (content, extra = {}) => JSON.stringify({
+    id: 'r', object: 'response', model: 'm', status: 'completed', ...extra,
+    output: [{ type: 'message', role: 'assistant', content }]
+  });
+  const cases = [
+    ['a refusal', 1, 200, message([{ type: 'refusal', refusal: 'No.' }])],
+    ['an empty reply', 1, 200, message([{ type: 'output_text', text: '', annotations: [] }])],
+    ['a reply that was cut off', 1, 200, message([{ type: 'output_text', text: '{"title":"Bat', annotations: [] }], { status: 'incomplete' })],
+    ['a reply that is not JSON', 1, 200, '{"id":"r","output":[{'],
+    ['a rejected key', 0, 401, '{"error":{"message":"no","code":"invalid_api_key"}}'],
+    ['a rejected request', 0, 400, '{"error":{"message":"no"}}']
+  ];
+  for (const [what, counted, status, body] of cases) {
+    stored = fresh();
+    raw = { status, body };
+    const left = (await canEnrich()).remaining;
+    const r = await enrich();
+    assert.strictEqual(r.ok, false, what);
+    assert.strictEqual(saves, 0, what);
+    assert.strictEqual(left - (await canEnrich()).remaining, counted, what);
+  }
+});
+
+test('replies that name no comic cannot pass the daily limit', async () => {
+  reply = '{"title":null}';
+  const { remaining } = await canEnrich();
+  const start = process.env.DAILY_ENRICH_LIMIT;
+  process.env.DAILY_ENRICH_LIMIT = String(Number(start) - remaining + 3);
+  try {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) { stored = fresh(); statuses.push((await enrich()).status); }
+    assert.deepStrictEqual(statuses, [502, 502, 502, 429, 429, 429]);
+    assert.strictEqual(calls, 3);
+  } finally { process.env.DAILY_ENRICH_LIMIT = '100'; }
 });
 
 test('a cover read with no title or series keeps a read, priced comic as it was', async () => {

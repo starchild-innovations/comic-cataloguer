@@ -6,6 +6,7 @@ import { initFilters, renderFilterChips, refreshPublishers } from './components/
 import { createListLoader } from './components/listLoader.js';
 import { toast } from './components/toasts.js';
 import { isRunning } from './components/inflight.js';
+import { enrichedMessage, keptCorrections } from './components/messages.js';
 import { initShortcuts } from './components/shortcuts.js';
 import { initBulkBar, updateBulkBar } from './components/bulkbar.js';
 import { openSettingsDialog } from './components/settingsDialog.js';
@@ -75,7 +76,8 @@ async function onAction(action, id) {
   if (action === 'enrich') {
     const t = toast('Enriching…', { progress: true });
     const res = await API.enrich(id, { hint: '' });
-    t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
+    t.done(res.ok ? enrichedMessage(res.data) : (res.error || 'Reading the cover failed'),
+      { sticky: !res.ok, keep: res.ok && keptCorrections(res.data).length > 0 });
     await changed([id]);
   }
   if (action === 'price') {

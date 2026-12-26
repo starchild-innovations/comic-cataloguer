@@ -32,19 +32,17 @@ router.post('/enrich/:id', async (req, res, next) => {
     console.log('[ENRICH] ocr length:', (ocrText || '').length, 'hint:', hint ? String(hint).slice(0,120) : '');
 
     const enriched = await visionEnrich({ displayPath, ocrText, userHint: hint });
+    // OpenAI answered, so this read is billed: it counts whatever becomes of it below.
+    reserved = false;
     console.log('[ENRICH] parsed result:', enriched);
 
     if (!enriched) {
-      await releaseEnrich();
-      reserved = false;
       return res.status(502).json({ ok: false, error: 'Reading the cover failed: the model returned nothing usable. Try again.' });
     }
     // A reading with no title and no series names no comic. Saving it would mark the
     // comic "enriched" with nothing read, and on a comic that was already read it
     // would replace the good details and drop the price.
     if (!hasIdentity(enriched)) {
-      await releaseEnrich();
-      reserved = false;
       return res.status(502).json({ ok: false, error: 'Reading the cover found no title or series, so nothing was changed. Try again, or type the details in the drawer.' });
     }
 
@@ -55,11 +53,12 @@ router.post('/enrich/:id', async (req, res, next) => {
     fresh.rawOcrText = ocrText || null;
     applyReading(fresh, enriched, { dropEdits: dropEdits === true });
     await fresh.save();
-    reserved = false;
 
     res.json({ ok: true, data: fresh });
   } catch (e) {
-    if (reserved) { try { await releaseEnrich(); } catch {} }
+    // Not counted when OpenAI gave an error or no reply. A refusal, or a reply that could
+    // not be read, is an answer (err.answered).
+    if (reserved && !e?.answered) { try { await releaseEnrich(); } catch {} }
     next(e);
   }
 });

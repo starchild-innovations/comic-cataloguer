@@ -1,7 +1,7 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
-import { bulkPriceSummary, exportSummary } from './messages.js';
+import { bulkEnrichSummary, bulkPriceSummary, exportSummary, keptCorrections } from './messages.js';
 import { REMOVE_HINT } from './grid.js';
 import { isRunning, share } from './inflight.js';
 import { closeDrawerFor } from './drawer.js';
@@ -78,16 +78,17 @@ async function bulkEnrich() {
   } catch {}
 
   const t = toast(`Enriching 0/${ids.length}…`, { progress: true });
-  let done = 0, failed = 0, firstError = '';
+  let done = 0, failed = 0, kept = 0, firstError = '';
   for (const id of ids) {
     try {
       const r = await API.enrich(id, { hint: '' });
       if (!r.ok) { failed++; firstError = firstError || r.error; }
+      else if (keptCorrections(r.data).length) kept++;
     } catch (e) { failed++; firstError = firstError || (e && e.message); }
     done++;
     t.update(done / ids.length);
   }
-  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
+  t.done(bulkEnrichSummary({ total: ids.length, failed, kept, firstError }), { sticky: failed > 0, keep: kept > 0 });
   onChanged(ids);
 }
 

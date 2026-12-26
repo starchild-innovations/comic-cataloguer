@@ -47,8 +47,8 @@ export async function canEnrich(){
   return { allowed: json.count < max, remaining: Math.max(0, max - json.count) };
 }
 
-// Takes one of today's cover reads before the OpenAI call is made. Give it back
-// with releaseEnrich() if the read fails, so a failure doesn't use up the limit.
+// Takes one of today's cover reads before the OpenAI call is made. Give it back with
+// releaseEnrich() only if OpenAI did not answer: a read it answered is billed.
 export function reserveEnrich(){
   return locked(async () => {
     const json = await readCounter();

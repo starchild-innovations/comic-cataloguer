@@ -23,6 +23,7 @@ import { createLocalGuard } from './middleware/localGuard.js';
 import filesRoutes from './routes/files.js';
 import { migrateEditedDetails } from './lib/editsMigration.js';
 import { clearOldUploads } from './lib/storage.js';
+import { retiredModelWarnings } from './lib/models.js';
 
 
 dotenv.config();
@@ -109,6 +110,7 @@ export async function spawnServer(){
     });
   });
   await clearOldUploads();
+  retiredModelWarnings().forEach((line) => console.warn(line));
   return serverRef;
 }
 

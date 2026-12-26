@@ -2,7 +2,7 @@ import * as API from './api.js';
 import { toast } from './toasts.js';
 import { openModal, isModalOpen } from './modal.js';
 import { getSettings, pricingModeParam } from './settings.js';
-import { PRICE_OUTDATED } from './messages.js';
+import { PRICE_OUTDATED, FIELD_LABELS } from './messages.js';
 import { changedSince, changedFields } from './formChanges.js';
 import { isRunning, share } from './inflight.js';
 
@@ -12,11 +12,6 @@ let currentReady = false; // true once form fields are mounted
 let currentData = null;
 let filled = null;         // the form as it was last filled or saved: { values, texts }
 let opener = null;        // what had focus before the drawer opened, to return to on close
-
-const FIELD_LABELS = {
-  title: 'title', series: 'series', issueNumber: 'issue #', publisher: 'publisher',
-  coverDate: 'cover date', primaryCharacters: 'characters', variant: 'variant label', barcode: 'barcode'
-};
 
 // The form fields that say what the comic is, as opposed to tags, condition and hint.
 const DETAIL_FIELDS = ['title', 'series', 'issueNumber', 'publisher', 'coverDate', 'primaryCharacters', 'variantLabel', 'barcode'];

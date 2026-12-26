@@ -97,7 +97,7 @@ test("the AI's price is used as given; only the setting moves it", () => {
   // a missing or inconsistent range is filled around the suggestion
   const bare = applyPriceMode({ suggested: 50, low: 70 }, 'balanced');
   assert.ok(bare.low <= 50 && bare.high >= 50 && bare.low <= bare.mid && bare.mid <= bare.high, JSON.stringify(bare));
-  assert.strictEqual(bare.confidence, 0.6);
+  assert.strictEqual(bare.confidence, null);
 });
 
 test('a malformed comic id is a 400 with a plain message, not a 500', () => {

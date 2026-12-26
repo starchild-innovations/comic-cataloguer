@@ -63,21 +63,31 @@ export function effortFor(model) {
   return /^gpt-6-luna(-\d{4}-\d{2}-\d{2})?$/.test(model) ? 'none' : undefined;
 }
 
-// Prices and listings ask for steady answers with a low temperature. Some models take
-// only their own; those are asked again without it, and it is left out from then on.
-const ownTemperature = new Set();
+// Settings a model may refuse: a low temperature (prices and listings ask for steady
+// answers) and JSON mode (every prompt also asks for JSON in words). A model that refuses
+// one is asked again without it, and it is left out from then on.
+const REFUSABLE = { temperature: /temperature/i, response_format: /response_format|text\.format|json_object|json mode/i };
+const leftOut = new Map(); // model → the settings it refused
+const refusedSetting = (e, tried = new Set()) => e?.status === 400
+  ? Object.keys(REFUSABLE).find(k => !tried.has(k) && REFUSABLE[k].test(`${e.param || ''} ${e.message || ''}`))
+  : undefined;
+const leaveOut = (model, setting) => leftOut.set(model, new Set([...(leftOut.get(model) || []), setting]));
+
 async function chat(body) {
   const effort = effortFor(body.model);
-  const base = effort ? { ...body, reasoning_effort: effort } : body;
-  const send = (extra) => ask(() => getClient().chat.completions.create({ ...base, ...extra }));
-  if (ownTemperature.has(body.model)) return send({});
-  try { return await send({ temperature: 0.2 }); }
-  catch (e) {
-    const about = `${e?.param || ''} ${e?.message || ''}`;
-    if (e?.status !== 400 || !/temperature/i.test(about)) throw e;
-    const resp = await send({});
-    ownTemperature.add(body.model);
-    return resp;
+  const full = { ...body, temperature: 0.2, ...(effort ? { reasoning_effort: effort } : {}) };
+  const without = new Set(leftOut.get(body.model));
+  for (;;) {
+    const params = Object.fromEntries(Object.entries(full).filter(([k]) => !without.has(k)));
+    try {
+      const resp = await ask(() => getClient().chat.completions.create(params));
+      without.forEach(k => leaveOut(body.model, k));
+      return resp;
+    } catch (e) {
+      const setting = refusedSetting(e, without);
+      if (!setting) throw e;
+      without.add(setting);
+    }
   }
 }
 
@@ -208,7 +218,7 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
   log('visionEnrich → request', { model: vision, displayPath, ocrLen: (ocrText || '').length });
 
   const effort = effortFor(vision);
-  async function callResponses(withNewStyle){
+  async function callResponses(jsonMode){
     const base = {
       model: vision,
       ...(effort ? { reasoning: { effort } } : {}),
@@ -218,9 +228,9 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
       ]
     };
     // New-style JSON mode (some server versions require this)
-    if (withNewStyle) {
+    if (jsonMode === 'new') {
       base.text = { format: { type: 'json_object' } };
-    } else {
+    } else if (jsonMode === 'old') {
       // Old-style JSON mode (some server/SDK combos still expect this)
       base.response_format = { type: 'json_object' };
     }
@@ -229,8 +239,8 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
 
   let resp;
   try {
-    // Try new-style first
-    resp = await callResponses(true);
+    // Try new-style first, unless this model has already refused JSON mode
+    resp = await callResponses(leftOut.get(vision)?.has('response_format') ? 'none' : 'new');
   } catch (e1) {
     log('visionEnrich → new-style JSON mode failed:', e1?.status, e1?.message || e1);
     // Only a rejected request (400) can be about the JSON-mode parameter; a bad
@@ -238,10 +248,13 @@ export async function visionEnrich({ displayPath, ocrText, userHint }){
     if (e1?.status !== 400) throw e1;
     // Retry once with old-style
     try {
-      resp = await callResponses(false);
+      resp = await callResponses('old');
     } catch (e2) {
       log('visionEnrich → old-style JSON mode also failed:', e2?.status, e2?.message || e2);
-      throw e2;
+      // A model without JSON mode: the prompt still asks for JSON.
+      if (refusedSetting(e1) !== 'response_format') throw e2;
+      resp = await callResponses('none');
+      leaveOut(vision, 'response_format');
     }
   }
 

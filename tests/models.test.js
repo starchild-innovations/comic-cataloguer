@@ -21,6 +21,11 @@ const openai = http.createServer((req, res) => {
     const isResponses = req.url.endsWith('/responses');
     const effort = isResponses ? j.reasoning?.effort : j.reasoning_effort;
     asked.push({ model: j.model, effort, temperature: j.temperature });
+    // OpenAI's pages do not say whether gpt-6-luna takes JSON mode; this one stands in for a model that does not.
+    if (j.model === 'no-json-mode') {
+      if (j.text?.format) return refuse(res, 'text.format');
+      if (j.response_format) return refuse(res, 'response_format');
+    }
     const reasons = /^gpt-6/.test(j.model);
     if (effort !== undefined && (!reasons || (effort === 'none' && j.model !== 'gpt-6-luna'))) return refuse(res, 'reasoning.effort');
     if (j.temperature !== undefined && reasons && effort !== 'none') return refuse(res, 'temperature');
@@ -69,6 +74,18 @@ test('a model set in .env is used as set, and never sent the effort setting', as
     finally { process.env.OPENAI_MODEL_VISION = process.env.OPENAI_MODEL_TEXT = ''; }
     assert.ok(asked.every(a => a.model === model && a.effort === undefined), JSON.stringify(asked));
   }
+});
+
+test('a model that refuses JSON mode is asked again without it, then without it from the start', async () => {
+  process.env.OPENAI_MODEL_VISION = process.env.OPENAI_MODEL_TEXT = 'no-json-mode';
+  try {
+    await all();
+    assert.strictEqual(asked.length, 5); // cover: new style, old style, plain; price: with, without; listing: without
+    asked.length = 0;
+    await all();
+    assert.strictEqual(asked.length, 3);
+    assert.ok(asked.slice(1).every(a => a.temperature === 0.2), 'a refused JSON mode does not drop the temperature');
+  } finally { process.env.OPENAI_MODEL_VISION = process.env.OPENAI_MODEL_TEXT = ''; }
 });
 
 test('a model OpenAI has retired, or is about to, is named at startup', () => {

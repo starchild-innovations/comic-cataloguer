@@ -4,7 +4,7 @@ import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection, dese
 import { initDrawer, refreshDrawer, closeDrawerFor } from './components/drawer.js';
 import { initFilters, renderFilterChips, refreshPublishers } from './components/filters.js';
 import { createListLoader } from './components/listLoader.js';
-import { toast } from './components/toasts.js';
+import { toast, clearNotices } from './components/toasts.js';
 import { isRunning } from './components/inflight.js';
 import { enrichedMessage, keptCorrections } from './components/messages.js';
 import { initShortcuts } from './components/shortcuts.js';
@@ -76,8 +76,9 @@ async function onAction(action, id) {
   if (action === 'enrich') {
     const t = toast('Enriching…', { progress: true });
     const res = await API.enrich(id, { hint: '' });
+    if (res.ok) clearNotices(`enrich ${id}`);
     t.done(res.ok ? enrichedMessage(res.data) : (res.error || 'Reading the cover failed'),
-      { sticky: !res.ok, keep: res.ok && keptCorrections(res.data).length > 0 });
+      { sticky: !res.ok, keep: res.ok && keptCorrections(res.data).length > 0, about: `enrich ${id}` });
     await changed([id]);
   }
   if (action === 'price') {

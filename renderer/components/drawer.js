@@ -1,5 +1,5 @@
 import * as API from './api.js';
-import { toast } from './toasts.js';
+import { toast, clearNotices } from './toasts.js';
 import { openModal, isModalOpen } from './modal.js';
 import { getSettings, pricingModeParam } from './settings.js';
 import { PRICE_OUTDATED, FIELD_LABELS } from './messages.js';
@@ -58,8 +58,12 @@ function mount(data) {
     buildAuditSection(data.audit || [])
   );
   filled = { values: collect(), texts: fieldTexts() };
-  // A comic with no saved condition shows the default from Settings: saving stores it.
-  if (data.condition?.rating == null) filled.values.condition = null;
+  // A comic with no saved condition shows the default from Settings. Saving stores it only
+  // when the user has typed in that field, even if they typed the same number.
+  if (data.condition?.rating == null) {
+    document.querySelector('#drawer [name=condition]')
+      .addEventListener('input', () => { if (filled) filled.values.condition = null; }, { once: true });
+  }
   currentReady = true;
 }
 
@@ -217,6 +221,8 @@ async function doReEnrich(id) {
   }
   const t = toast('Enriching…', { progress: true });
   const res = await API.enrich(id, { hint, dropEdits });
+  // An earlier notice that this comic's corrections were kept is no longer true.
+  if (res.ok) clearNotices(`enrich ${id}`);
   t.done(res.ok ? 'Enriched' : (res.error || 'Reading the cover failed'), { sticky: !res.ok });
   if (currentOnUpdated) currentOnUpdated();
   if (res.ok && currentId === id && currentReady) {
@@ -298,7 +304,8 @@ function buildEditorSection(meta, data) {
   section.appendChild(area('Notes/Tags (comma)', 'tags', (data.tags || []).join(',')));
 
   const condRow = el('div', { class: 'row' });
-  condRow.appendChild(field('Condition (1-10)', 'condition',
+  const unset = data.condition?.rating == null;
+  condRow.appendChild(field(unset ? 'Condition (1-10): default, not set' : 'Condition (1-10)', 'condition',
     (data.condition && data.condition.rating) ?? getSettings().defaultCondition, 'number'));
   section.appendChild(condRow);
 

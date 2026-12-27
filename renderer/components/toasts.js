@@ -3,6 +3,12 @@ function ensure() {
   if (!wrap) wrap = document.getElementById('toasts');
 }
 
+// Closes the notices about something (see `about` below) that no longer hold.
+export function clearNotices(about) {
+  ensure();
+  for (const el of [...wrap.children]) if (el.dataset.about === about) el.remove();
+}
+
 export function toast(msg, opts = {}) {
   ensure();
   const el = document.createElement('div');
@@ -65,6 +71,7 @@ export function toast(msg, opts = {}) {
   return {
     // done(message, { sticky: true }) keeps a failure on screen until closed.
     done: (m, doneOpts = {}) => {
+      if (doneOpts.about) el.dataset.about = doneOpts.about;
       if (opts.progress) {
         clearInterval(timer);
         progressInner.style.width = '100%';

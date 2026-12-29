@@ -61,6 +61,18 @@ npm run seed   # adds 10 made-up comics with placeholder covers
 | `DEBUG_OPENAI` | no | `0` | Set to `1` to log OpenAI calls to the console. |
 | `ALLOW_EXTERNAL_FETCH` | no | `false` | Reserved for a market-prices fetcher; the current one is a stub. |
 
+## Updating
+
+Close the app, then in its folder run:
+
+```bash
+git pull
+npm install
+npm start
+```
+
+Your collection, photos and `.env` are kept.
+
 **Updating from v0.1.19 or earlier:** a `.env` made from the old `.env.example` names `gpt-4o` and `gpt-4o-mini`, and OpenAI shuts both down on 14 January 2027. Updating the app does not change your `.env`: set both models to `gpt-6-luna`, or delete the two lines to use the default. Until you do, the app prints a reminder in the terminal each time it starts.
 
 ## Notes

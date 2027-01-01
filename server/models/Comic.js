@@ -9,6 +9,9 @@ const PricingSchema = new mongoose.Schema({
   high: Number,
   confidence: Number,
   factors: [String],
+  // What the estimate was for; missing on estimates made by v0.1.21 and earlier.
+  condition: Number,
+  variant: String,
   model: String
 },{ _id: false });
 

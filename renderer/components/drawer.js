@@ -2,7 +2,7 @@ import * as API from './api.js';
 import { toast, clearNotices } from './toasts.js';
 import { openModal, isModalOpen } from './modal.js';
 import { getSettings, pricingModeParam } from './settings.js';
-import { PRICE_OUTDATED, FIELD_LABELS } from './messages.js';
+import { PRICE_OUTDATED, FIELD_LABELS, priceNote } from './messages.js';
 import { changedSince, changedFields } from './formChanges.js';
 import { isRunning, share } from './inflight.js';
 
@@ -17,6 +17,9 @@ let opener = null;        // what had focus before the drawer opened, to return 
 const DETAIL_FIELDS = ['title', 'series', 'issueNumber', 'publisher', 'coverDate', 'primaryCharacters', 'variantLabel', 'barcode'];
 
 export async function initDrawer(id, onUpdated, { focus = true } = {}) {
+  // The card of the comic that is already open: keep what is being typed.
+  if (id === currentId && currentReady) return;
+  if (!(await mayLeave())) return;
   currentId = id;
   currentOnUpdated = onUpdated;
   currentReady = false;
@@ -30,11 +33,13 @@ export async function initDrawer(id, onUpdated, { focus = true } = {}) {
   wrap.setAttribute('aria-label', 'Comic details');
   wrap.replaceChildren(sectionWithText('Loading…'));
 
-  const { ok, data } = await API.getComic(id);
+  let reply;
+  try { reply = await API.getComic(id); } catch { reply = { ok: false }; }
+  const { ok, data, error } = reply;
   // Another comic was opened while this one loaded: its reply must not fill the drawer.
   if (currentId !== id) return;
   if (!ok || !data) {
-    wrap.replaceChildren(sectionWithText('Failed to load'));
+    wrap.replaceChildren(sectionWithText(error || 'Could not load this comic. Check that the app is still running, then open it again.'));
     return;
   }
 
@@ -54,7 +59,8 @@ function mount(data) {
   document.getElementById('drawer').replaceChildren(
     buildHeader(data._id, meta, data),
     buildEditorSection(meta, data),
-    buildPricingSection(data.pricing || [], Number.isFinite(data.latestPriceSuggested)),
+    buildPricingSection(data.pricing || [], Number.isFinite(data.latestPriceSuggested),
+      { rating: data.condition?.rating, variant: data.enriched?.variant?.label }),
     buildAuditSection(data.audit || [])
   );
   filled = { values: collect(), texts: fieldTexts() };
@@ -62,7 +68,7 @@ function mount(data) {
   // when the user has typed in that field, even if they typed the same number.
   if (data.condition?.rating == null) {
     document.querySelector('#drawer [name=condition]')
-      .addEventListener('input', () => { if (filled) filled.values.condition = null; }, { once: true });
+      .addEventListener('input', () => { if (filled) filled.values.condition = { rating: null, notes: '' }; }, { once: true });
   }
   currentReady = true;
 }
@@ -109,6 +115,60 @@ export function closeDrawerFor(ids = []) {
   if (currentId && ids.includes(currentId)) closeDrawer();
 }
 
+// What the user typed and has not saved, by the form's own names.
+function unsavedFields() {
+  if (!currentReady || !filled) return [];
+  const { userEdits = {}, ...rest } = changedSince(filled.values, collect());
+  return [...Object.keys(userEdits), ...Object.keys(rest)];
+}
+
+let asking = false;
+
+// Before the drawer closes or shows another comic: typing that was not saved is saved or
+// dropped only when the user says so. True when the drawer may go on.
+async function mayLeave() {
+  const fields = unsavedFields();
+  if (!fields.length) return true;
+  if (asking) return false;
+  asking = true;
+  try {
+    const id = currentId, onUpdated = currentOnUpdated;
+    const choice = await askUnsaved(fields.map(f => FIELD_LABELS[f] || f));
+    if (choice === 'stay') return false;
+    if (choice === 'save') {
+      const res = await saveChanges(id);
+      if (!res.ok) { toast(res.error || 'Save failed', { sticky: true }); return false; }
+      toast('Saved');
+      onUpdated && onUpdated();
+    }
+    return true;
+  } finally { asking = false; }
+}
+
+function askUnsaved(names) {
+  return new Promise(resolve => {
+    let choice = 'stay';
+    const footer = el('div', { style: 'display:flex; gap:8px; flex-wrap:wrap' });
+    const m = openModal({
+      title: 'Save your changes?',
+      body: `You changed this comic's ${names.join(', ')} and have not saved.`,
+      footer,
+      onClose: () => resolve(choice)
+    });
+    for (const [text, value, cls] of [['Keep editing', 'stay', 'btn-secondary'], ['Discard', 'discard', 'btn-secondary'], ['Save', 'save', null]]) {
+      const b = el('button', { class: cls }, text);
+      b.addEventListener('click', () => { choice = value; m.close(); });
+      footer.appendChild(b);
+    }
+  });
+}
+
+// Closing by hand, as opposed to closing because the comic was removed.
+async function askToClose() {
+  const id = currentId;
+  if (await mayLeave() && currentId === id) closeDrawer();
+}
+
 export function closeDrawer() {
   const wrap = document.getElementById('drawer');
   wrap.classList.remove('open');
@@ -140,7 +200,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   e.preventDefault();
-  closeDrawer();
+  askToClose();
 });
 
 function saveCurrent() { if (currentId && currentReady) doSave(currentId, currentOnUpdated); }
@@ -151,7 +211,9 @@ function listingCurrent() { if (currentId && currentReady) doListing(currentId);
 // comic as saved: a correction can hide the summary and drop the price.
 async function saveChanges(id) {
   const submitted = { values: collect(), texts: fieldTexts() };
-  const res = await API.updateComic(id, changedSince(filled.values, submitted.values));
+  let res;
+  try { res = await API.updateComic(id, changedSince(filled.values, submitted.values)); }
+  catch { res = { ok: false, error: 'Not saved: the app did not answer. Check that it is still running, then try again.' }; }
   if (res.ok && currentId === id && currentReady) {
     filled = submitted;
     remount(res.data);
@@ -178,7 +240,7 @@ async function savedPrice(id, onUpdated) {
   const saved = await saveChanges(id);
   if (!saved.ok) return toast(saved.error || 'Could not save your changes, so the comic was not priced.', { sticky: true });
   const ratingEl = document.querySelector('[name=condition]');
-  const rating = Number((ratingEl && ratingEl.value) || 7);
+  const rating = Number((ratingEl && ratingEl.value) || getSettings().defaultCondition || 7);
   const t = toast('Pricing…', { progress: true });
   const settings = getSettings();
   const res = await API.price(id, { condition: { rating, notes: '' }, mode: pricingModeParam(settings) });
@@ -273,7 +335,7 @@ function buildHeader(id, meta, data) {
     'aria-label': 'Close details',
     style: 'padding:4px 8px; position:absolute; top:10px; right:10px'
   }, '✕');
-  closeBtn.addEventListener('click', closeDrawer);
+  closeBtn.addEventListener('click', askToClose);
   right.appendChild(closeBtn);
   header.style.position = 'relative';
 
@@ -427,7 +489,7 @@ async function copyToClipboard(text) {
   }
 }
 
-function buildPricingSection(pricing, hasCurrentPrice = true) {
+function buildPricingSection(pricing, hasCurrentPrice = true, now = {}) {
   const section = el('div', { class: 'section' });
   section.appendChild(el('h3', {}, 'Pricing history'));
 
@@ -454,6 +516,9 @@ function buildPricingSection(pricing, hasCurrentPrice = true) {
   summary.appendChild(document.createTextNode(' '));
   summary.appendChild(el('span', { class: 'muted' }, `low $${last.low} • high $${last.high}`));
   section.appendChild(summary);
+
+  const note = priceNote(last, now);
+  if (note) section.appendChild(el('div', { class: 'muted', style: 'margin:6px 0; font-size:13px' }, note));
 
   if (Array.isArray(last.factors) && last.factors.length) {
     const factors = el('div', { class: 'tags', style: 'margin-top:6px' });
@@ -583,7 +648,8 @@ function collect() {
     barcode: get('barcode')
   };
   const tags = get('tags').split(',').map(s => s.trim()).filter(Boolean);
-  const condition = { rating: Number(get('condition') || 7), notes: '' };
+  // An emptied condition is no condition, not a 7 nobody chose.
+  const condition = { rating: get('condition') === '' ? null : Number(get('condition')), notes: '' };
   return { userEdits, tags, condition };
 }
 

@@ -6,9 +6,10 @@ export async function openDashboard() {
   body.textContent = 'Loading…';
   const m = openModal({ title: 'Dashboard', body });
 
-  const r = await API.stats();
+  let r;
+  try { r = await API.stats(); } catch { r = { ok: false }; }
   if (!r.ok) {
-    body.textContent = 'Failed to load stats';
+    body.textContent = r.error || 'Could not load the dashboard. Check that the app is still running, then open it again.';
     return;
   }
   const s = r.data;

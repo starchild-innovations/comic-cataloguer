@@ -3,6 +3,7 @@ import { toast } from './toasts.js';
 import { getSettings } from './settings.js';
 import { sortFiles, skippedNames } from './importFilter.js';
 import { lookAlikeNotice } from './messages.js';
+import { enrichAll } from './bulkbar.js';
 
 const BATCH = 50;                    // the server takes at most 50 files per request
 
@@ -122,20 +123,24 @@ async function importFiles(files, onDone, inputEl) {
         label: 'Import anyway',
         handler: async () => {
           const again = await uploadInBatches(similarFiles, { allowSimilar: true });
-          if (again) onDone && onDone();
+          if (again) afterImport(again, onDone);
         }
       }
     });
   }
 
-  // Auto-enrich if enabled
-  const settings = getSettings();
-  if (settings.autoEnrichOnImport && res.data.length) {
-    autoEnrichBatch(res.data.map(d => d._id), onDone);
+  afterImport(res, onDone);
+}
+
+// Reads the new covers if Auto-enrich on import is on, then shows them.
+async function afterImport(res, onDone) {
+  const ids = res.data.map(d => d._id);
+  if (getSettings().autoEnrichOnImport && ids.length) {
+    await enrichAll(ids, 'Auto-enriching');
+    onDone && onDone(ids);
   } else {
     onDone && onDone();
   }
-  if (inputEl) inputEl.value = '';
 }
 
 // Upload in batches of 50 and report the totals, with the first reason a file failed.
@@ -171,20 +176,4 @@ async function uploadInBatches(list, opts = {}) {
   if (failed) parts.push(`${failed} failed (${res.errors[0].filename}: ${res.errors[0].reason})`);
   t.done(parts.join(' • '), { sticky: failed > 0, keep: dupes > 0 });
   return res;
-}
-
-async function autoEnrichBatch(ids, onDone) {
-  const t = toast(`Auto-enriching 0/${ids.length}…`, { progress: true });
-  let done = 0, failed = 0, firstError = '';
-  for (const id of ids) {
-    try {
-      const r = await API.enrich(id, { hint: '' });
-      if (!r.ok) { failed++; firstError = firstError || r.error; }
-    } catch (e) { failed++; firstError = firstError || (e && e.message); }
-    done++;
-    t.update(done / ids.length);
-  }
-  // Say why ("OpenAI rejected the API key..."), not only how many failed.
-  t.done(`Enriched ${done - failed}/${ids.length}${failed ? ` (${failed} failed${firstError ? `: ${firstError}` : ''})` : ''}`, { sticky: failed > 0 });
-  onDone && onDone(ids);
 }

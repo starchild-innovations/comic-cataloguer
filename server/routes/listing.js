@@ -13,6 +13,7 @@ router.post('/listing/:id', async (req, res, next) => {
   try {
     const doc = await Comic.findById(req.params.id).lean();
     if (!doc) return res.status(404).json({ ok: false, error: 'Not found' });
+    if (doc.deletedAt) return res.status(409).json({ ok: false, code: 'REMOVED', error: 'This comic was removed from the library, so no listing was drafted.' });
     const meta = shownDetails(doc);
     if (!hasIdentity(meta)) {
       return res.status(422).json({ ok: false, code: 'NO_IDENTITY', error: 'This comic has no title or series yet, so no listing was drafted. Enrich it, or type a title or series, then try again.' });

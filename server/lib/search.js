@@ -45,7 +45,14 @@ export async function searchConditions(q, findText) {
   const all = [];
 
   if (phrases.length) {
-    all.push({ _id: { $in: await findText([...phrases, ...words].join(' ')) } });
+    const exact = { _id: { $in: await findText([...phrases, ...words].join(' ')) } };
+    // "batman 423" in quotes: the title and the issue number are separate fields, so the
+    // phrase also means Batman with issue number 423.
+    const issue = phrases.length === 1 && !words.length && /^"\s*(.+?)\s+#?(\d[^\s"]*)\s*"?$/.exec(phrases[0]);
+    if (issue && NUMBER.test(issue[2])) {
+      const named = { _id: { $in: await findText(`"${issue[1]}"`) } };
+      all.push({ $or: [exact, { $and: [named, issueIs(issue[2])] }] });
+    } else all.push(exact);
   } else if (words.length) {
     const any = [{ _id: { $in: await findText(words.join(' ')) } }];
     const typed = words.filter(w => /[\p{L}\p{N}]/u.test(w));
@@ -67,11 +74,15 @@ export async function searchConditions(q, findText) {
   return all;
 }
 
-function numberCondition({ value, after }) {
+// "423" is issue 423, #423, 0423 or 423A, but not 1423, 4230 or 423.1.
+function issueIs(value) {
   const digits = escapeRegex(value.replace(/^0+(?=\d)/, ''));
+  return matches('enriched.issueNumber', `^[^\\p{N}]*0*${digits}(?![\\p{N}]|[./]\\p{N})`);
+}
+
+function numberCondition({ value, after }) {
   const any = [
-    // "423" is issue 423, #423, 0423 or 423A, but not 1423, 4230 or 423.1.
-    matches('enriched.issueNumber', `^[^\\p{N}]*0*${digits}(?![\\p{N}]|[./]\\p{N})`),
+    issueIs(value),
     ...inFields(START + escapeRegex(value) + END).$or
   ];
   if (/^\d{4}$/.test(value)) any.push(matches('enriched.coverDate', START + value + END));

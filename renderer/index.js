@@ -1,12 +1,12 @@
 import * as API from './components/api.js';
 import { initUploader } from './components/uploader.js';
-import { initGrid, renderGrid, showSkeletons, getSelection, clearSelection, deselect } from './components/grid.js';
+import { initGrid, renderGrid, showSkeletons, showLoadError, getSelection, clearSelection, deselect } from './components/grid.js';
 import { initDrawer, refreshDrawer, closeDrawerFor } from './components/drawer.js';
-import { initFilters, renderFilterChips, refreshPublishers } from './components/filters.js';
+import { initFilters, renderFilterChips, refreshPublishers, clearFilterField } from './components/filters.js';
 import { createListLoader } from './components/listLoader.js';
 import { toast, clearNotices } from './components/toasts.js';
 import { isRunning } from './components/inflight.js';
-import { enrichedMessage, keptCorrections } from './components/messages.js';
+import { enrichedMessage } from './components/messages.js';
 import { initShortcuts } from './components/shortcuts.js';
 import { initBulkBar, updateBulkBar } from './components/bulkbar.js';
 import { openSettingsDialog } from './components/settingsDialog.js';
@@ -22,11 +22,18 @@ const state = {
 };
 
 applyTheme(getSettings().theme);
-onSettingsChange(s => applyTheme(s.theme));
+// The page size of the list on screen. Every page of one list has to use the same size,
+// or comics are repeated or left out.
+let pageSize = getSettings().pageSize;
+onSettingsChange(s => {
+  applyTheme(s.theme);
+  if (s.pageSize !== pageSize) load();
+});
 
 const list = createListLoader({
   fetchPage: async (page) => {
-    const limit = getSettings().pageSize || 60;
+    if (page === 1) pageSize = getSettings().pageSize;
+    const limit = pageSize || 60;
     const res = await API.listComics({ q: state.q, page, limit, sort: state.sort, ...state.filters });
     return { ...res, hasMore: !!res.ok && res.data.length === Number(limit) };
   },
@@ -35,11 +42,24 @@ const list = createListLoader({
     state.items = append ? state.items.concat(data) : data;
     if (append) renderGrid(data, onSelect, onAction, { append: true });
     else render();
+    fillWindow();
   },
-  onError: ({ append }) => {
-    if (!append) toast('Could not load your collection. Check that the app is still running, then try again.', { sticky: true });
+  onError: ({ append, error }) => {
+    if (append) {
+      toast(error || 'Could not load more comics. Check that the app is still running.', { sticky: true });
+      return;
+    }
+    state.items = [];
+    showLoadError(error || 'Could not load your collection. Check that the app is still running, then try again.', load);
   }
 });
+
+// The scroll watcher below only reports a change, so a page too short to push the end of
+// the list out of sight would be the last one loaded.
+function fillWindow() {
+  const end = document.getElementById('gridSentinel').getBoundingClientRect().top;
+  if (state.items.length && end < window.innerHeight + 200) list.more();
+}
 
 function load() {
   refreshPublishers();
@@ -58,6 +78,7 @@ function render() {
   renderGrid(state.items, onSelect, onAction, { filtered });
   renderFilterChips(state.filters, (key) => {
     delete state.filters[key];
+    clearFilterField(key);
     resetSelection();
     load();
   });
@@ -77,8 +98,8 @@ async function onAction(action, id) {
     const t = toast('Enriching…', { progress: true });
     const res = await API.enrich(id, { hint: '' });
     if (res.ok) clearNotices(`enrich ${id}`);
-    t.done(res.ok ? enrichedMessage(res.data) : (res.error || 'Reading the cover failed'),
-      { sticky: !res.ok, keep: res.ok && keptCorrections(res.data).length > 0, about: `enrich ${id}` });
+    const said = res.ok ? enrichedMessage(res.data) : (res.error || 'Reading the cover failed');
+    t.done(said, { sticky: !res.ok, keep: res.ok && said !== 'Enriched', about: `enrich ${id}` });
     await changed([id]);
   }
   if (action === 'price') {
@@ -117,6 +138,13 @@ async function softDelete(id) {
 document.getElementById('btnUpload').addEventListener('click', () => {
   document.getElementById('fileInput').click();
 });
+// In a narrow window the filters are behind this button.
+const filtersBtn = document.getElementById('btnFilters');
+function showFilters(open) {
+  document.getElementById('filtersPanel').classList.toggle('open', open);
+  filtersBtn.setAttribute('aria-expanded', String(open));
+}
+filtersBtn.addEventListener('click', () => showFilters(filtersBtn.getAttribute('aria-expanded') !== 'true'));
 document.getElementById('btnSettings').addEventListener('click', openSettingsDialog);
 document.getElementById('btnDashboard').addEventListener('click', openDashboard);
 document.getElementById('btnTheme').addEventListener('click', () => {
@@ -153,6 +181,7 @@ initBulkBar({
 });
 initFilters(f => {
   state.filters = f;
+  showFilters(false);
   resetSelection();
   load();
 });

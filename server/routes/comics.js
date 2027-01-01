@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import Comic from '../models/Comic.js';
-import { diffEdits, mergeEdits, identityChanged } from '../lib/edits.js';
+import { diffEdits, mergeEdits, identityChanged, IDENTITY_FIELDS } from '../lib/edits.js';
 import { searchConditions, escapeRegex } from '../lib/search.js';
 
 const AUDIT_CAP = 200;
@@ -21,6 +21,28 @@ export const SORTS = {
   yearAsc:    { 'enriched.coverDate': 1, _id: 1 },
   yearDesc:   { 'enriched.coverDate': -1, _id: -1 },
 };
+
+// These orders would start with the comics that have no price, date or publisher.
+const BLANKS_LAST = { priceAsc: 'latestPriceSuggested', yearAsc: 'enriched.coverDate', publisher: 'enriched.publisher' };
+
+// The aggregation steps for such an order, or null when a plain sort does.
+export function blanksLast(name) {
+  const field = Object.prototype.hasOwnProperty.call(BLANKS_LAST, name) && BLANKS_LAST[name];
+  if (!field) return null;
+  return [
+    { $addFields: { _blank: { $in: [{ $ifNull: [`$${field}`, ''] }, ['']] } } },
+    { $sort: { _blank: 1, ...SORTS[name] } }
+  ];
+}
+
+// Low confidence, except where the user has already said which comic it is. A blank
+// is not such a correction (older versions could save blanks over a reading).
+export function needsReviewFilter() {
+  return {
+    'enriched.confidence': { $lt: 0.6 },
+    ...Object.fromEntries(IDENTITY_FIELDS.map(f => [`userEdits.${f}`, { $in: [null, '', []] }]))
+  };
+}
 
 router.get('/comics', async (req, res, next) => {
   try {
@@ -54,7 +76,7 @@ router.get('/comics', async (req, res, next) => {
     }
 
     if (truthy(hasPricing)) filter.latestPriceSuggested = { $exists: true, $ne: null };
-    if (truthy(needsReview)) filter['enriched.confidence'] = { $lt: 0.6 };
+    if (truthy(needsReview)) Object.assign(filter, needsReviewFilter());
     if (truthy(missingData)) {
       const missingClause = { $or: [
         { 'enriched.title': { $in: [null, ''] } },
@@ -69,9 +91,12 @@ router.get('/comics', async (req, res, next) => {
 
     const sortSpec = SORTS[String(sort)] || SORTS.recent;
     const skip = (Number(page) - 1) * Number(limit);
+    const ordered = blanksLast(String(sort));
 
     const [data, total] = await Promise.all([
-      Comic.find(filter).sort(sortSpec).skip(skip).limit(Number(limit)),
+      ordered
+        ? Comic.aggregate([{ $match: filter }, ...ordered, { $skip: skip }, { $limit: Number(limit) }, { $project: { _blank: 0 } }])
+        : Comic.find(filter).sort(sortSpec).skip(skip).limit(Number(limit)),
       Comic.countDocuments(filter)
     ]);
 

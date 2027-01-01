@@ -56,12 +56,14 @@ export function openSettingsDialog() {
 function selectField(label, name, value, options) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const lab = document.createElement('div');
+  const lab = document.createElement('label');
   lab.className = 'label';
+  lab.htmlFor = `set-${name}`;
   lab.textContent = label;
   const sel = document.createElement('select');
   sel.className = 'input';
   sel.name = name;
+  sel.id = `set-${name}`;
   options.forEach(({ v, l }) => {
     const o = document.createElement('option');
     o.value = v; o.textContent = l;
@@ -75,11 +77,12 @@ function selectField(label, name, value, options) {
 function numberField(label, name, value, min, max) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const lab = document.createElement('div');
+  const lab = document.createElement('label');
   lab.className = 'label';
+  lab.htmlFor = `set-${name}`;
   lab.textContent = label;
   const i = document.createElement('input');
-  i.type = 'number'; i.className = 'input'; i.name = name;
+  i.type = 'number'; i.className = 'input'; i.name = name; i.id = `set-${name}`;
   i.value = String(value); i.min = String(min); i.max = String(max);
   wrap.append(lab, i);
   return wrap;

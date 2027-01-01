@@ -19,6 +19,8 @@
   --shadow: 0 10px 30px rgba(0,0,0,.4);
   --radius: 16px;
   --topbar-bg: #0b0f1a;
+  --ai-text: #c4b5fd;
+  --edited-text: #f59e0b;
 }
 
 [data-theme="light"] {
@@ -40,6 +42,8 @@
   --warn: #d97706;
   --shadow: 0 6px 18px rgba(0,0,0,.08);
   --topbar-bg: #ffffff;
+  --ai-text: #6d28d9;
+  --edited-text: #92400e;
 }
 
 * { box-sizing: border-box }
@@ -72,6 +76,7 @@ body {
   padding: 9px 10px; border-radius: 10px; color: var(--text); font-size: 13px;
 }
 .top-actions { display: flex; gap: 8px; }
+.narrow-only { display: none }
 
 button {
   background: var(--primary); border: none; color: white;
@@ -83,7 +88,7 @@ button:hover { filter: brightness(1.08) }
 button:disabled { opacity: .5; cursor: not-allowed }
 button.btn-secondary { background: var(--input-bg); color: var(--text); border: 1px solid var(--border); box-shadow: none; }
 button.btn-secondary:hover { background: var(--card-hover) }
-button.btn-danger { background: var(--danger) }
+button.btn-danger { background: #dc2626 }
 button.btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); box-shadow: none }
 
 .filter-chips {
@@ -115,6 +120,8 @@ button.btn-ghost { background: transparent; color: var(--text); border: 1px soli
 .grid-wrap { min-width: 0 }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; align-content: start; }
 .grid-sentinel { height: 40px; }
+.load-error { grid-column: 1 / -1; padding: 40px; max-width: 640px }
+.load-error p { margin: 0 0 14px }
 
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
@@ -181,8 +188,8 @@ button.btn-ghost { background: transparent; color: var(--text); border: 1px soli
 .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; gap: 6px }
 .field { margin-bottom: 10px }
 .badge { background: var(--input-bg); padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--text) }
-.badge.ai { background: color-mix(in srgb, var(--primary) 15%, var(--input-bg)); border-color: var(--primary); color: var(--primary) }
-.badge.diff { background: color-mix(in srgb, var(--warn) 15%, var(--input-bg)); border-color: var(--warn); color: var(--warn) }
+.badge.ai { background: color-mix(in srgb, var(--primary) 15%, var(--input-bg)); border-color: var(--primary); color: var(--ai-text) }
+.badge.diff { background: color-mix(in srgb, var(--warn) 15%, var(--input-bg)); border-color: var(--warn); color: var(--edited-text) }
 .tags { display: flex; gap: 6px; flex-wrap: wrap }
 .muted { color: var(--muted) }
 
@@ -250,6 +257,11 @@ button.btn-ghost { background: transparent; color: var(--text); border: 1px soli
   .drawer.open { transform: translateX(0) }
 }
 @media (max-width: 800px) {
-  .layout { grid-template-columns: 1fr }
-  .filters { display: none }
+  .layout { grid-template-columns: minmax(0, 1fr) }
+  .filters { display: none; min-height: 0 }
+  .filters.open { display: block }
+  .narrow-only { display: inline-block }
+  .topbar, .top-actions, .bulk-bar { flex-wrap: wrap }
+  /* Search on its own line, as wide as the window. */
+  .search { order: 1; flex: 1 0 100% }
 }

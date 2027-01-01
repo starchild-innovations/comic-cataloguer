@@ -67,9 +67,18 @@ export function mergeEdits(ai = {}, edits = {}) {
   return merged;
 }
 
+// The same name written another way: capitals, the order of the characters, and
+// "Marvel" for "Marvel Comics".
+function loose(field, v) {
+  const s = norm(field, v).toLowerCase();
+  if (field === 'primaryCharacters') return s.split(',').sort().join(',');
+  if (field === 'publisher') return s.replace(/\s+comics$/, '');
+  return s;
+}
+
 // True when two sets of shown details describe the same comic.
 export function sameIdentity(a = {}, b = {}) {
-  return IDENTITY_FIELDS.every(f => norm(f, a?.[f]) === norm(f, b?.[f]));
+  return IDENTITY_FIELDS.every(f => loose(f, a?.[f]) === loose(f, b?.[f]));
 }
 
 // True when the details name a comic at all. Without a title or a series there is

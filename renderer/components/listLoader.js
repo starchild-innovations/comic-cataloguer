@@ -20,7 +20,7 @@ export function createListLoader({ fetchPage, onStart, onResult, onError }) {
     if (mine !== newest) return;
     busy = false;
     if (!res || !res.ok) {
-      onError && onError({ append });
+      onError && onError({ append, error: res && typeof res.error === 'string' ? res.error : '' });
       return;
     }
     page = wanted;

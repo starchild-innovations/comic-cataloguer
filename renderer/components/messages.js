@@ -35,24 +35,52 @@ export const FIELD_LABELS = {
 // correction, so a reading can succeed and still show nothing new.
 export const keptCorrections = (comic) => Object.keys((comic && comic.userEdits) || {}).map(k => FIELD_LABELS[k] || k);
 
+// It was priced once, but what it shows has changed since, so no price counts now.
+export const needsPrice = (comic) => !!(comic && comic.pricing && comic.pricing.length && comic.latestPriceSuggested == null);
+
+// What to say beside a current price that was made for another condition or variant.
+// Estimates made by v0.1.21 and earlier don't say what they were for.
+export function priceNote(entry = {}, { rating, variant } = {}) {
+  const was = [], now = [];
+  if (entry.condition != null && rating != null && Number(entry.condition) !== Number(rating)) {
+    was.push(`condition ${entry.condition}`);
+    now.push(`condition ${rating}`);
+  }
+  if (entry.variant != null && String(entry.variant).trim() !== String(variant || '').trim()) {
+    was.push(entry.variant ? `variant "${entry.variant}"` : 'no variant');
+    now.push(variant ? `variant "${variant}"` : 'no variant');
+  }
+  return was.length ? `Priced for ${was.join(', ')}; now ${now.join(', ')}. Use Price to get a new estimate.` : '';
+}
+
 // What Enrich on a card says when it worked.
 export function enrichedMessage(comic) {
   const kept = keptCorrections(comic);
-  if (!kept.length) return 'Enriched';
-  return `The cover was read, but your saved corrections were kept (${kept.join(', ')}). To replace them with a new reading, open the comic and use Re-enrich.`;
+  const price = needsPrice(comic) ? ' Its old price no longer counts, because its details changed: use Price to get a new one.' : '';
+  if (!kept.length) return price ? `Enriched.${price}` : 'Enriched';
+  return `The cover was read, but your saved corrections were kept (${kept.join(', ')}). To replace them with a new reading, open the comic and use Re-enrich.${price}`;
+}
+
+// What both bulk summaries say about comics that were not sent to OpenAI.
+function notSent({ removed, notRun }) {
+  const notes = [];
+  if (removed) notes.push(`${removed} skipped: no longer in the library`);
+  if (notRun) notes.push(`stopped, so ${notRun} ${notRun === 1 ? 'was' : 'were'} not sent`);
+  return notes;
 }
 
 // The line a bulk Enrich ends with. kept is how many of those read kept a correction.
-export function bulkEnrichSummary({ total, failed = 0, kept = 0, firstError = '' }) {
-  const notes = [];
+export function bulkEnrichSummary({ total, failed = 0, kept = 0, unpriced = 0, removed = 0, notRun = 0, firstError = '' }) {
+  const notes = notSent({ removed, notRun });
   if (kept) notes.push(`${kept} kept your corrections; to replace them, open a comic and use Re-enrich`);
+  if (unpriced) notes.push(`${unpriced} ${unpriced === 1 ? 'needs' : 'need'} a new price, because the details changed`);
   if (failed) notes.push(`${failed} failed${firstError ? `: ${firstError}` : ''}`);
-  return `Enriched ${total - failed}/${total}${notes.length ? ` (${notes.join('; ')})` : ''}`;
+  return `Enriched ${total - failed - removed - notRun}/${total}${notes.length ? ` (${notes.join('; ')})` : ''}`;
 }
 
 // The line a bulk price ends with. Comics with nothing to price from are skipped, not failed.
-export function bulkPriceSummary({ total, priced, skipped = 0, failed = 0, firstError = '' }) {
-  const notes = [];
+export function bulkPriceSummary({ total, priced, skipped = 0, failed = 0, removed = 0, notRun = 0, firstError = '' }) {
+  const notes = notSent({ removed, notRun });
   if (skipped) notes.push(`${skipped} skipped: no title or series yet. Enrich ${skipped === 1 ? 'it' : 'them'} or type one, then price again`);
   if (failed) notes.push(`${failed} failed${firstError ? `: ${firstError}` : ''}`);
   return `Priced ${priced}/${total}${notes.length ? ` (${notes.join('; ')})` : ''}`;

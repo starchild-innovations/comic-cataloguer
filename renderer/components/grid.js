@@ -44,6 +44,21 @@ export function showSkeletons(count = 12) {
   }
 }
 
+// In place of the loading cards when the list could not be loaded.
+export function showLoadError(message, onRetry) {
+  if (!gridEl) return;
+  const box = document.createElement('div');
+  box.className = 'load-error';
+  box.setAttribute('role', 'alert');
+  const text = document.createElement('p');
+  text.textContent = message;
+  const retry = document.createElement('button');
+  retry.textContent = 'Try again';
+  retry.addEventListener('click', onRetry);
+  box.append(text, retry);
+  gridEl.replaceChildren(box);
+}
+
 function fallbackThumbDataURI() {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="320">' +

@@ -152,6 +152,27 @@ test('a cover read with no title or series keeps a read, priced comic as it was'
   }
 });
 
+test('a comic removed from the library is not read', async () => {
+  reply = '{"title":"Batman"}';
+  stored = { ...fresh(), deletedAt: new Date().toISOString() };
+  const left = (await canEnrich()).remaining;
+  const r = await enrich();
+  assert.strictEqual(r.status, 409);
+  assert.strictEqual(r.code, 'REMOVED');
+  assert.strictEqual(calls + saves, 0);
+  assert.strictEqual((await canEnrich()).remaining, left);
+});
+
+test('two windows asking for the same cover at once pay for one read', async () => {
+  reply = '{"title":"Batman"}';
+  stored = fresh();
+  const both = await Promise.all([enrich(), enrich()]);
+  assert.deepStrictEqual(both.map(r => r.status).sort(), [200, 409]);
+  assert.strictEqual(both.find(r => r.status === 409).code, 'BUSY');
+  assert.strictEqual(calls, 1);
+  assert.strictEqual((await enrich()).status, 200);   // and it can be read again afterwards
+});
+
 test('a cover read that names the comic is saved and counted; no confidence is made up', async () => {
   reply = '{"title":"Batman","series":"Batman","issueNumber":"423"}';
   stored = fresh();

@@ -1,7 +1,8 @@
 import * as API from './api.js';
 import { toast } from './toasts.js';
 import { getSettings, pricingModeParam } from './settings.js';
-import { bulkEnrichSummary, bulkPriceSummary, exportSummary, keptCorrections } from './messages.js';
+import { bulkEnrichSummary, bulkPriceSummary, exportSummary } from './messages.js';
+import { runBatch } from './batch.js';
 import { REMOVE_HINT } from './grid.js';
 import { isRunning, share } from './inflight.js';
 import { closeDrawerFor } from './drawer.js';
@@ -77,19 +78,19 @@ async function bulkEnrich() {
     }
   } catch {}
 
-  const t = toast(`Enriching 0/${ids.length}…`, { progress: true });
-  let done = 0, failed = 0, kept = 0, firstError = '';
-  for (const id of ids) {
-    try {
-      const r = await API.enrich(id, { hint: '' });
-      if (!r.ok) { failed++; firstError = firstError || r.error; }
-      else if (keptCorrections(r.data).length) kept++;
-    } catch (e) { failed++; firstError = firstError || (e && e.message); }
-    done++;
-    t.update(done / ids.length);
-  }
-  t.done(bulkEnrichSummary({ total: ids.length, failed, kept, firstError }), { sticky: failed > 0, keep: kept > 0 });
+  await enrichAll(ids, 'Enriching');
   onChanged(ids);
+}
+
+// Also used for photos that are read as they are imported.
+export async function enrichAll(ids, label) {
+  let stop = false;
+  const t = toast(`${label} 0/${ids.length}…`, { progress: true, onStop: () => { stop = true; } });
+  const r = await runBatch(ids, id => API.enrich(id, { hint: '' }), {
+    stopped: () => stop,
+    onProgress: (done, total) => t.update(done / total, `${label} ${done}/${total}…`)
+  });
+  t.done(bulkEnrichSummary(r), { sticky: r.failed > 0, keep: r.kept + r.unpriced + r.removed + r.notRun > 0 });
 }
 
 async function bulkPrice() {
@@ -99,19 +100,13 @@ async function bulkPrice() {
   // Each comic is priced at its own saved condition; the default is only a fallback.
   const defaultRating = settings.defaultCondition || 7;
   const mode = pricingModeParam(settings);
-  const t = toast(`Pricing 0/${ids.length}…`, { progress: true });
-  let done = 0, skipped = 0, failed = 0, firstError = '';
-  for (const id of ids) {
-    try {
-      const r = await API.price(id, { defaultRating, mode });
-      if (r.code === 'NO_IDENTITY') skipped++;
-      else if (!r.ok) { failed++; firstError = firstError || r.error; }
-    } catch (e) { failed++; firstError = firstError || (e && e.message); }
-    done++;
-    t.update(done / ids.length);
-  }
-  const priced = done - skipped - failed;
-  t.done(bulkPriceSummary({ total: ids.length, priced, skipped, failed, firstError }), { sticky: skipped + failed > 0 });
+  let stop = false;
+  const t = toast(`Pricing 0/${ids.length}…`, { progress: true, onStop: () => { stop = true; } });
+  const r = await runBatch(ids, id => API.price(id, { defaultRating, mode }), {
+    stopped: () => stop,
+    onProgress: (done, total) => t.update(done / total, `Pricing ${done}/${total}…`)
+  });
+  t.done(bulkPriceSummary({ ...r, priced: r.ok }), { sticky: r.skipped + r.failed > 0, keep: r.removed + r.notRun > 0 });
   onChanged(ids);
 }
 

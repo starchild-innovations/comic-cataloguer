@@ -27,6 +27,19 @@ export function toast(msg, opts = {}) {
     el.appendChild(bar);
   }
 
+  // Ends a long run after the step it is on; the notice stays and then says what was done.
+  let stopBtn;
+  if (opts.onStop) {
+    stopBtn = document.createElement('button');
+    stopBtn.textContent = 'Stop';
+    stopBtn.addEventListener('click', () => {
+      stopBtn.disabled = true;
+      stopBtn.textContent = 'Stopping…';
+      opts.onStop();
+    });
+    el.appendChild(stopBtn);
+  }
+
   let actionResolved = false;
   if (opts.action) {
     const btn = document.createElement('button');
@@ -72,6 +85,7 @@ export function toast(msg, opts = {}) {
     // done(message, { sticky: true }) keeps a failure on screen until closed.
     done: (m, doneOpts = {}) => {
       if (doneOpts.about) el.dataset.about = doneOpts.about;
+      if (stopBtn) stopBtn.remove();
       if (opts.progress) {
         clearInterval(timer);
         progressInner.style.width = '100%';
@@ -83,7 +97,9 @@ export function toast(msg, opts = {}) {
         if (doneOpts.sticky) { clearTimeout(timer); makeSticky(); }
       }
     },
-    update: (frac) => {
+    update: (frac, label) => {
+      if (label) text.textContent = label;
+      clearInterval(timer);   // real progress replaces the made-up kind
       if (progressInner) progressInner.style.width = Math.max(0, Math.min(100, frac * 100)) + '%';
     },
     dismiss: () => el.remove(),

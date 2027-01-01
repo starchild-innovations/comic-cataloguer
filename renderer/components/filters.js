@@ -133,6 +133,19 @@ export function initFilters(onChange) {
   }
 }
 
+// Empties the form field behind a filter whose chip was removed, so the next Apply
+// does not bring it back.
+export function clearFilterField(key) {
+  const ids = {
+    publisher: 'fPublisher', yearMin: 'fYearMin', yearMax: 'fYearMax', characters: 'fChars', status: 'fStatus',
+    hasPricing: 'fHasPricing', needsReview: 'fNeedsReview', missingData: 'fMissingData'
+  };
+  const field = document.getElementById(ids[key]);
+  if (!field) return;
+  if (field.type === 'checkbox') field.checked = false;
+  else field.value = '';
+}
+
 // Adds publishers that are new since the list was filled (a first import, for example).
 export async function refreshPublishers() {
   let r;

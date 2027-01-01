@@ -80,6 +80,13 @@ test('whole words still find any of them, and phrases stay exact', async () => {
   assert.deepStrictEqual(await find('"year one" 404'), ['bat404']);
 });
 
+test('a quoted title with its issue number finds that issue', async () => {
+  for (const q of ['"batman 423"', '"Batman #423"', '"batman  0423"']) assert.deepStrictEqual(await find(q), ['bat423'], q);
+  assert.deepStrictEqual(await find('"amazing spider-man 300"'), ['asm300']);
+  assert.deepStrictEqual(await find('"x-men 2099"'), ['x2099']);
+  assert.deepStrictEqual(await find('"batman 999"'), []);
+});
+
 test('a dash leaves out what it names, alone or beside other words', async () => {
   assert.deepStrictEqual(await find('-batman'), ['x2099', 'ff48', 'asm300']);
   assert.deepStrictEqual(await find('-batman  -venom'), ['x2099', 'ff48']);

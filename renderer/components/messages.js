@@ -40,11 +40,13 @@ export const needsPrice = (comic) => !!(comic && comic.pricing && comic.pricing.
 
 // What to say beside a current price that was made for another condition or variant.
 // Estimates made by v0.1.21 and earlier don't say what they were for.
-export function priceNote(entry = {}, { rating, variant } = {}) {
+// A comic without a condition is priced at the default from Settings, so it is compared with that.
+export function priceNote(entry = {}, { rating, variant, defaultRating } = {}) {
   const was = [], now = [];
-  if (entry.condition != null && rating != null && Number(entry.condition) !== Number(rating)) {
+  const current = rating ?? defaultRating;
+  if (entry.condition != null && current != null && Number(entry.condition) !== Number(current)) {
     was.push(`condition ${entry.condition}`);
-    now.push(`condition ${rating}`);
+    now.push(rating == null ? `no condition (the default, ${current}, is used)` : `condition ${rating}`);
   }
   if (entry.variant != null && String(entry.variant).trim() !== String(variant || '').trim()) {
     was.push(entry.variant ? `variant "${entry.variant}"` : 'no variant');

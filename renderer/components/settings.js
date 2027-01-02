@@ -21,6 +21,14 @@ export function normalizeSettings(saved) {
   return s;
 }
 
+// A number typed in the Settings dialog, kept inside its limits. An empty or unreadable
+// field keeps the value it had: Number('') is 0, which would become the lowest one allowed.
+export function numberSetting(typed, previous, min, max) {
+  const text = String(typed ?? '').trim();
+  const n = text === '' ? NaN : Number(text);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : previous;
+}
+
 // What to send with a price request: nothing unless the user picked a mode.
 export function pricingModeParam(settings) {
   const m = settings && settings.pricingMode;

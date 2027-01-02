@@ -517,7 +517,7 @@ function buildPricingSection(pricing, hasCurrentPrice = true, now = {}) {
   summary.appendChild(el('span', { class: 'muted' }, `low $${last.low} • high $${last.high}`));
   section.appendChild(summary);
 
-  const note = priceNote(last, now);
+  const note = priceNote(last, { ...now, defaultRating: getSettings().defaultCondition });
   if (note) section.appendChild(el('div', { class: 'muted', style: 'margin:6px 0; font-size:13px' }, note));
 
   if (Array.isArray(last.factors) && last.factors.length) {

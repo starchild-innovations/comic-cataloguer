@@ -49,7 +49,10 @@ test('a price made for another condition or variant is pointed out', () => {
   assert.strictEqual(priceNote(entry, { rating: 9, variant: '' }), '');
   assert.strictEqual(priceNote(entry, { rating: 2 }), 'Priced for condition 9; now condition 2. Use Price to get a new estimate.');
   assert.match(priceNote(entry, { rating: 9, variant: '1:50' }), /^Priced for no variant; now variant "1:50"\./);
-  assert.strictEqual(priceNote(entry, {}), '');            // no condition saved: priced at the default
+  // No condition saved: priced at the default, so that is what counts.
+  assert.strictEqual(priceNote(entry, { defaultRating: 9 }), '');
+  assert.strictEqual(priceNote(entry, { rating: null, defaultRating: 7 }),
+    'Priced for condition 9; now no condition (the default, 7, is used). Use Price to get a new estimate.');
   assert.strictEqual(priceNote({}, { rating: 2, variant: '1:50' }), ''); // an older estimate says nothing
 });
 

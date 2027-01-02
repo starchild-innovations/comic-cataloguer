@@ -1,5 +1,5 @@
 import { openModal } from './modal.js';
-import { getSettings, updateSettings, applyTheme } from './settings.js';
+import { getSettings, updateSettings, applyTheme, numberSetting } from './settings.js';
 
 export function openSettingsDialog() {
   const s = getSettings();
@@ -44,8 +44,8 @@ export function openSettingsDialog() {
       pricingMode: get('pricingMode').value,
       pricingModeChosen: !!get('pricingMode').value,
       autoEnrichOnImport: get('autoEnrichOnImport').checked,
-      defaultCondition: clamp(Number(get('defaultCondition').value), 1, 10),
-      pageSize: clamp(Number(get('pageSize').value), 10, 200)
+      defaultCondition: numberSetting(get('defaultCondition').value, s.defaultCondition, 1, 10),
+      pageSize: numberSetting(get('pageSize').value, s.pageSize, 10, 200)
     };
     updateSettings(patch);
     applyTheme(patch.theme);
@@ -106,9 +106,4 @@ function btn(text, cls) {
   if (cls) b.className = cls;
   b.textContent = text;
   return b;
-}
-
-function clamp(n, lo, hi) {
-  if (!Number.isFinite(n)) return lo;
-  return Math.max(lo, Math.min(hi, n));
 }
